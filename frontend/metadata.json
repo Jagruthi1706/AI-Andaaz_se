@@ -1,0 +1,6 @@
+{
+  "name": "AI Andaaz Se",
+  "description": "Preserve family recipes from voice recordings, cooking videos, and photographs without losing original expressions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

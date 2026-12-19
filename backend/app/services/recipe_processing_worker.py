@@ -1,0 +1,429 @@
+"""Bounded recipe-level orchestration across independent modality services."""
+
+from __future__ import annotations
+
+import logging
+from threading import Event, Thread
+import time
+from typing import Callable
+
+from app.core.config import Settings, get_settings
+from app.services.evidence_aggregation import aggregate_recipe_evidence
+from app.services.recipe_generation import RecipeGenerationError, get_recipe_generator
+from app.services.recipe_repository import RecipeRepository
+from app.services.transcription_repository import TranscriptionJobRepository
+from app.services.visual_analysis import VisualAnalysisError, get_visual_analysis_provider
+from app.services.visual_media import ImageProcessingService, VideoFrameExtractionService, VisualMediaError
+
+logger = logging.getLogger(__name__)
+
+
+class RecipeProcessingWorker:
+    """One recipe job at a time; audio transcription remains on its existing worker."""
+
+    def __init__(
+        self,
+        recipe_repository: RecipeRepository,
+        transcription_repository: TranscriptionJobRepository,
+        *,
+        settings: Settings | None = None,
+        poll_interval_seconds: float = 1.0,
+        image_service_factory: Callable | None = None,
+        video_service_factory: Callable | None = None,
+        visual_provider_factory: Callable | None = None,
+        recipe_generator_factory: Callable | None = None,
+    ) -> None:
+        if poll_interval_seconds <= 0:
+            raise ValueError("Recipe worker polling interval must be positive")
+        self.recipe_repository = recipe_repository
+        self.transcription_repository = transcription_repository
+        self.settings = settings or get_settings()
+        self.poll_interval_seconds = poll_interval_seconds
+        self.image_service_factory = image_service_factory or (lambda: ImageProcessingService(self.settings))
+        self.video_service_factory = video_service_factory or (lambda: VideoFrameExtractionService(self.settings))
+        self.visual_provider_factory = visual_provider_factory or (lambda: get_visual_analysis_provider(self.settings))
+        self.recipe_generator_factory = recipe_generator_factory or (lambda: get_recipe_generator(self.settings))
+        self._stop_event = Event()
+        self._thread: Thread | None = None
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = Thread(target=self._run, name="andaaz-se-recipe-worker", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> bool:
+        self._stop_event.set()
+        if self._thread is None:
+            return True
+        self._thread.join()
+        return not self._thread.is_alive()
+
+    def process_next_pending(self) -> bool:
+        try:
+            job = self.recipe_repository.claim_next_processing_job()
+        except Exception:
+            logger.warning("Recipe worker could not claim a job")
+            return False
+        if job is None:
+            return False
+        try:
+            self._process(job)
+        except Exception:
+            # Raw exceptions can contain provider payloads, paths, or request data.
+            self._fail_job(job["job_id"], "recipe_processing_failed", "Recipe processing failed unexpectedly")
+        return True
+
+    def _run(self) -> None:
+        while not self._stop_event.is_set():
+            self.process_next_pending()
+            self._stop_event.wait(self.poll_interval_seconds)
+
+    def _process(self, job: dict) -> None:
+        recipe_id, job_id = job["recipe_id"], job["job_id"]
+        recipe = self.recipe_repository.get_recipe(recipe_id)
+        if recipe is None or recipe.get("archived"):
+            self._fail_job(job_id, "recipe_not_available", "Recipe is unavailable for processing")
+            return
+        assets = recipe["media_assets"]
+        if not assets:
+            self._fail_job(job_id, "recipe_has_no_media", "Recipe has no registered media assets")
+            return
+
+        transcriptions: dict[str, dict] = {}
+        warnings: list[str] = []
+        media_failures = 0
+        waiting_for_audio = False
+        for asset in assets:
+            try:
+                if asset["media_type"] == "audio":
+                    pending, failed = self._process_audio_asset(asset, job_id, transcriptions)
+                    waiting_for_audio |= pending
+                    media_failures += int(failed)
+                elif asset["media_type"] == "video":
+                    pending, failed, asset_warnings = self._process_video_asset(asset, job_id, transcriptions)
+                    waiting_for_audio |= pending
+                    media_failures += int(failed)
+                    warnings.extend(asset_warnings)
+                else:
+                    failed, asset_warnings = self._process_image_asset(asset)
+                    media_failures += int(failed)
+                    warnings.extend(asset_warnings)
+            except Exception:
+                # One damaged or unavailable modality must not discard other evidence.
+                media_failures += 1
+                warnings.append(f"modality_processing_failed:{asset['sample_id']}")
+                self.recipe_repository.update_asset(
+                    asset["sample_id"], processing_status="failed",
+                    error_code="modality_processing_failed",
+                    error_message="This media asset could not be processed",
+                )
+
+        refreshed_recipe = self.recipe_repository.get_recipe(recipe_id)
+        if refreshed_recipe is None:
+            self._fail_job(job_id, "recipe_not_available", "Recipe is unavailable for processing")
+            return
+        assets = refreshed_recipe["media_assets"]
+        aggregate = aggregate_recipe_evidence(assets, transcriptions)
+        warnings.extend(aggregate["warnings"])
+        if waiting_for_audio:
+            partial_result = {
+                "evidence": aggregate["evidence"],
+                "generated_recipe": None,
+                "warnings": list(dict.fromkeys(warnings)),
+                "source_media": aggregate["source_media"],
+            }
+            self.recipe_repository.update_processing_job(
+                job_id, status="pending", stage="awaiting_transcription", result=partial_result
+            )
+            return
+
+        generated = None
+        try:
+            generator = self.recipe_generator_factory()
+            if generator is None:
+                warnings.append("recipe_generation_provider_disabled")
+            elif aggregate["evidence"]:
+                generated = generator.generate(
+                    recipe_id,
+                    recipe.get("recipe_name"),
+                    aggregate["evidence"],
+                    aggregate["source_media"],
+                ).model_dump(mode="json")
+            else:
+                warnings.append("recipe_generation_skipped_no_evidence")
+        except RecipeGenerationError as exc:
+            warnings.append(exc.code)
+        except Exception:
+            warnings.append("recipe_generation_failed")
+
+        if not aggregate["successful_modalities"] and media_failures >= len(assets):
+            status = "failed"
+            error_code = "all_modalities_failed"
+            error_message = "No media modality could be processed"
+        elif generated is not None and media_failures == 0 and not warnings:
+            status, error_code, error_message = "completed", None, None
+        else:
+            status, error_code, error_message = "partially_completed", None, None
+        result = {
+            "evidence": aggregate["evidence"],
+            "generated_recipe": generated,
+            "languages_detected": aggregate["languages_detected"],
+            "source_media": aggregate["source_media"],
+            "warnings": list(dict.fromkeys(warnings)),
+            "successful_modalities": aggregate["successful_modalities"],
+        }
+        self.recipe_repository.update_processing_job(
+            job_id,
+            status=status,
+            stage="completed" if status == "completed" else ("failed" if status == "failed" else "partial"),
+            result=result,
+            error_code=error_code,
+            error_message=error_message,
+        )
+
+    def _process_audio_asset(self, asset: dict, recipe_job_id: str, transcriptions: dict[str, dict]) -> tuple[bool, bool]:
+        transcription = self._get_or_create_transcription(asset, recipe_job_id)
+        if transcription is None:
+            return False, True
+        job_id = transcription["transcription_id"]
+        transcriptions[job_id] = transcription
+        if transcription["status"] in {"pending", "processing"}:
+            self.recipe_repository.update_asset(
+                asset["sample_id"], processing_status="processing",
+                processing_metadata={"transcription_job_id": job_id, "transcription_recipe_job_id": recipe_job_id},
+            )
+            return True, False
+        if transcription["status"] == "completed":
+            self.recipe_repository.update_asset(
+                asset["sample_id"], integrity_status="verified", processing_status="completed",
+                processing_metadata={"transcription_job_id": job_id, "transcription_recipe_job_id": recipe_job_id},
+            )
+            return False, False
+        self.recipe_repository.update_asset(
+            asset["sample_id"], integrity_status="failed", processing_status="failed",
+            error_code=transcription.get("error_code"),
+            error_message=transcription.get("error_message"),
+            processing_metadata={"transcription_job_id": job_id, "transcription_recipe_job_id": recipe_job_id},
+        )
+        return False, True
+
+    def _process_video_asset(self, asset: dict, recipe_job_id: str, transcriptions: dict[str, dict]):
+        metadata = asset.get("processing_metadata") or {}
+        warnings: list[str] = []
+        failed = False
+        visual_provider_enabled = self.settings.visual_analysis_provider != "none"
+        should_prepare_video = (
+            not metadata.get("video_inspected")
+            or metadata.get("visual_status") == "failed"
+            or (metadata.get("visual_status") == "provider_disabled" and visual_provider_enabled)
+        )
+        if should_prepare_video:
+            try:
+                with self.video_service_factory().prepare_video(asset["object_key"]) as video:
+                    video_info = {
+                        "video_inspected": True,
+                        "duration_seconds": video.duration_seconds,
+                        "width": video.width,
+                        "height": video.height,
+                        "frame_rate": video.frame_rate,
+                        "video_codec": video.video_codec,
+                        "has_audio": video.has_audio,
+                        "frame_count": len(video.frames),
+                        "frames": [
+                            {
+                                "frame_id": frame.frame_id,
+                                "timestamp_seconds": frame.timestamp_seconds,
+                                "extraction_method": frame.extraction_method,
+                                "temporary_path": frame.path.name,
+                            }
+                            for frame in video.frames
+                        ],
+                    }
+                    observations, visual_status, visual_errors = self._analyze_frames(asset, video.frames)
+                    video_info.update({"visual_observations": observations, "visual_status": visual_status})
+                    warnings.extend(video.warnings)
+                    warnings.extend(visual_errors)
+                    has_audio = video.has_audio
+                self.recipe_repository.update_asset(
+                    asset["sample_id"], integrity_status="verified",
+                    processing_metadata=video_info,
+                )
+                metadata.update(video_info)
+            except VisualMediaError as exc:
+                failed = True
+                warnings.append(exc.code)
+                self.recipe_repository.update_asset(
+                    asset["sample_id"], integrity_status="failed", processing_status="partial",
+                    error_code=exc.code, error_message=exc.message,
+                    processing_metadata={"video_inspected": True, "visual_status": "failed"},
+                )
+                # Preserve the independent audio path even when frame inspection fails.
+                has_audio = True
+            except Exception:
+                failed = True
+                warnings.append("video_visual_processing_failed")
+                self.recipe_repository.update_asset(
+                    asset["sample_id"], integrity_status="unverified", processing_status="partial",
+                    error_code="video_visual_processing_failed",
+                    error_message="Video visual processing failed",
+                    processing_metadata={"video_inspected": True, "visual_status": "failed"},
+                )
+                has_audio = True
+        else:
+            has_audio = bool(metadata.get("has_audio"))
+
+        pending = False
+        if has_audio:
+            transcription = self._get_or_create_transcription(asset, recipe_job_id)
+            if transcription is None:
+                failed = True
+            else:
+                transcriptions[transcription["transcription_id"]] = transcription
+                if transcription["status"] in {"pending", "processing"}:
+                    pending = True
+                    self.recipe_repository.update_asset(
+                        asset["sample_id"], processing_status="processing",
+                        processing_metadata={
+                            "transcription_job_id": transcription["transcription_id"],
+                            "transcription_recipe_job_id": recipe_job_id,
+                            "audio_status": "processing",
+                        },
+                    )
+                elif transcription["status"] == "completed":
+                    self.recipe_repository.update_asset(
+                        asset["sample_id"], processing_status="completed",
+                        processing_metadata={"audio_status": "completed"},
+                    )
+                else:
+                    failed = True
+                    warnings.append(f"video_audio_transcription_failed:{asset['sample_id']}")
+                    self.recipe_repository.update_asset(
+                        asset["sample_id"], processing_status="partial",
+                        error_code=transcription.get("error_code"),
+                        error_message=transcription.get("error_message"),
+                        processing_metadata={"audio_status": "failed"},
+                    )
+        else:
+            self.recipe_repository.update_asset(
+                asset["sample_id"], processing_status="completed",
+                processing_metadata={"audio_status": "skipped_silent_video"},
+            )
+        return pending, failed, warnings
+
+    def _process_image_asset(self, asset: dict) -> tuple[bool, list[str]]:
+        metadata = asset.get("processing_metadata") or {}
+        if metadata.get("image_validated") and (
+            metadata.get("visual_status") == "completed"
+            or (metadata.get("visual_status") == "provider_disabled" and self.settings.visual_analysis_provider == "none")
+        ):
+            return False, ["visual_analysis_provider_disabled"] if metadata.get("visual_status") == "provider_disabled" else []
+        try:
+            with self.image_service_factory().prepare_image(asset) as image:
+                provider = self.visual_provider_factory()
+                if provider is None:
+                    observations, visual_status = [], "provider_disabled"
+                else:
+                    observations = provider.analyze(
+                        image.path,
+                        sample_id=asset["sample_id"],
+                        evidence_id=f"{asset['sample_id']}:image",
+                    )
+                    visual_status = "completed"
+                self.recipe_repository.update_asset(
+                    asset["sample_id"], integrity_status="verified", processing_status="completed",
+                    processing_metadata={
+                        "image_validated": True,
+                        "width": image.width,
+                        "height": image.height,
+                        "visual_status": visual_status,
+                        "visual_observations": observations,
+                    },
+                )
+            return False, ["visual_analysis_provider_disabled"] if visual_status == "provider_disabled" else []
+        except VisualMediaError as exc:
+            self.recipe_repository.update_asset(
+                asset["sample_id"], integrity_status="failed", processing_status="failed",
+                error_code=exc.code, error_message=exc.message,
+                processing_metadata={"image_validated": True, "visual_status": "failed"},
+            )
+            return True, [exc.code]
+        except VisualAnalysisError as exc:
+            self.recipe_repository.update_asset(
+                asset["sample_id"], integrity_status="verified", processing_status="partial",
+                error_code=exc.code, error_message=exc.message,
+                processing_metadata={"image_validated": True, "visual_status": "failed"},
+            )
+            return True, [exc.code]
+        except Exception:
+            self.recipe_repository.update_asset(
+                asset["sample_id"], integrity_status="verified", processing_status="partial",
+                error_code="visual_analysis_failed", error_message="Visual analysis failed",
+                processing_metadata={"image_validated": True, "visual_status": "failed"},
+            )
+            return True, ["visual_analysis_failed"]
+
+    def _analyze_frames(self, asset: dict, frames) -> tuple[list[dict], str, list[str]]:
+        provider = self.visual_provider_factory()
+        if provider is None:
+            return [], "provider_disabled", ["visual_analysis_provider_disabled"]
+        observations: list[dict] = []
+        errors: list[str] = []
+        for frame in frames:
+            try:
+                observations.extend(provider.analyze(
+                    frame.path,
+                    sample_id=asset["sample_id"],
+                    evidence_id=f"{asset['sample_id']}:frame:{frame.frame_id}",
+                    timestamp_seconds=frame.timestamp_seconds,
+                ))
+            except VisualAnalysisError as exc:
+                errors.append(exc.code)
+            except Exception:
+                errors.append("visual_analysis_failed")
+        status = "completed" if not errors else ("partial" if observations else "failed")
+        return observations, status, errors
+
+    def _get_or_create_transcription(self, asset: dict, recipe_job_id: str) -> dict | None:
+        metadata = asset.get("processing_metadata") or {}
+        existing_id = metadata.get("transcription_job_id")
+        existing_scope = metadata.get("transcription_recipe_job_id")
+        transcription = self.transcription_repository.get(existing_id) if existing_id else None
+        if transcription is not None and not (transcription.status == "failed" and existing_scope != recipe_job_id):
+            return _transcription_dict(transcription)
+        try:
+            transcription = self.transcription_repository.get_active_for_source(asset["object_key"])
+            if transcription is None:
+                transcription, _ = self.transcription_repository.create_or_get_active(asset["object_key"], "auto")
+            self.recipe_repository.update_asset(
+                asset["sample_id"], processing_status="processing",
+                processing_metadata={
+                    "transcription_job_id": transcription.transcription_id,
+                    "transcription_recipe_job_id": recipe_job_id,
+                },
+            )
+            return _transcription_dict(transcription)
+        except Exception:
+            return None
+
+    def _fail_job(self, job_id: str, code: str, message: str) -> None:
+        try:
+            self.recipe_repository.update_processing_job(
+                job_id, status="failed", stage="failed", error_code=code, error_message=message
+            )
+            logger.warning("Recipe job %s failed with code %s", job_id, code)
+        except Exception:
+            logger.warning("Could not persist recipe job failure %s", job_id)
+
+
+def _transcription_dict(job) -> dict:
+    return {
+        "transcription_id": job.transcription_id,
+        "s3_key": job.s3_key,
+        "language_hint": job.language_hint,
+        "status": job.status,
+        "error_code": job.error_code,
+        "error_message": job.error_message,
+        "transcript": job.transcript,
+    }

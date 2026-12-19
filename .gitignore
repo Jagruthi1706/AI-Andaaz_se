@@ -1,0 +1,12 @@
+.env
+.env.*
+!.env.example
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+backend/.venv/
+backend/data/
+
+# AI Studio generated logs
+frontend/.aistudio/**/.system_generated/logs/

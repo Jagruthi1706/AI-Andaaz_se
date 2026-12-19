@@ -1,0 +1,681 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Preparing Your Recipe — AI Andaaz Se</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="50a1f33cfd312a12===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'forest-green': '#263A32',
+        'forest-green-hover': '#20342D',
+        'forest-green-border': '#374B43',
+        'stone-grey': '#E5E5DD',
+        'burnt-copper': '#A65F43',
+        'burnt-copper-hover': '#8F4C32',
+        'muted-sage': '#788675',
+        'sage-text': '#3D4A3C',
+        'charcoal': '#282B28',
+        'muted-charcoal': '#5C5F5B',
+        'soft-white': '#F5F5F0',
+        'on-forest': '#F5F5F0',
+        'on-forest-muted': '#DEE4DF',
+        'copper-highlight': '#E99777',
+        'primary': '#A65F43',
+        'primary-hover': '#8F4C32',
+        'on-primary': '#FFFFFF',
+        'secondary': '#3D4A3C',
+        'on-secondary': '#FFFFFF',
+        'surface': '#F5F5F0',
+        'on-surface': '#282B28',
+        'surface-container': '#E5E5DD',
+        'on-surface-container': '#282B28',
+        'surface-card': '#F5F5F0',
+        'on-surface-card': '#282B28',
+        'outline': '#D2D4CC',
+        'outline-strong': '#B8BCB4',
+      },
+      borderRadius: {
+        'xs': '4px',
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'gutter-2xl': '48px',
+        'section-sm': '56px',
+        'section-md': '80px',
+        'section-lg': '112px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'quote': ['"Playfair Display"', 'sans-serif'],
+        'handwritten': ['"Caveat"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '64px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '36px', letterSpacing: '-0.15px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '500' }],
+        'quote-lg': ['24px', { lineHeight: '34px', letterSpacing: '0px', fontWeight: '400' }],
+        'handwritten-md': ['22px', { lineHeight: '28px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'body-lg': ['18px', { lineHeight: '29px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '280ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;1,400&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="min-h-screen bg-surface text-on-surface font-body antialiased selection:bg-stone-grey selection:text-charcoal flex flex-col">
+
+  <!-- A. Navigation (Restrained Deep Forest Green Header matching Landing Page, My Recipes & Preserve a Recipe) -->
+  <header class="sticky top-0 z-40 bg-forest-green border-b border-forest-green-border">
+    <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl h-20 flex items-center justify-between gap-gutter-lg">
+      <!-- Brand Mark & Name -->
+      <a href="../landing-page/AndaazSeLandingPage.html#home" class="flex items-center gap-gutter-sm group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper-highlight rounded-sm">
+        <svg class="w-8 h-8 text-on-forest shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M5 7.5C5 6.39543 5.89543 5.5 7 5.5H13.5C14.8807 5.5 16 6.61929 16 8V25.5C16 24.6716 15.3284 24 14.5 24H7C5.89543 24 5 23.1046 5 22V7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+          <path d="M27 7.5C27 6.39543 26.1046 5.5 25 5.5H18.5C17.1193 5.5 16 6.61929 16 8V25.5C16 24.6716 16.6716 24 17.5 24H25C26.1046 24 27 23.1046 27 22V7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+          <path d="M19.5 11.5C21.2 11.5 22.8 10.6 23.5 9.5C23.5 11.8 22 13.8 19.5 14" stroke="#E99777" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+          <path d="M8.5 11.5H12.5M8.5 15.5H12.5" stroke="#DEE4DF" stroke-width="1.4" stroke-linecap="round"></path>
+        </svg>
+        <span class="font-headline text-headline-sm text-on-forest tracking-tight" data-design-text-token="headline-sm">AI Andaaz Se</span>
+      </a>
+
+      <!-- Desktop Navigation Links -->
+      <nav aria-label="Primary navigation" class="hidden md:flex items-center gap-gutter-xl">
+        <a href="../landing-page/AndaazSeLandingPage.html#home" class="font-label text-label-lg text-on-forest-muted hover:text-on-forest transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">Home</a>
+        <a href="../landing-page/AndaazSeLandingPage.html#how-it-works" class="font-label text-label-lg text-on-forest-muted hover:text-on-forest transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">How It Works</a>
+        <a href="../landing-page/AndaazSeLandingPage.html#our-story" class="font-label text-label-lg text-on-forest-muted hover:text-on-forest transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">Our Story</a>
+        <a href="../recipes/MyRecipes.html" class="font-label text-label-lg text-on-forest-muted hover:text-on-forest transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">My Recipes</a>
+      </nav>
+
+      <!-- Mobile Menu Toggle -->
+      <button id="mobile-menu-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav-drawer" class="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-sm border border-soft-white/30 bg-forest-green-hover text-on-forest transition-colors duration-state-change ease-state-change hover:bg-forest-green focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-copper-highlight">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+      </button>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="mobile-nav-drawer" hidden class="md:hidden border-t border-forest-green-border bg-forest-green px-page-margin py-gutter-lg">
+      <nav aria-label="Mobile navigation" class="flex flex-col gap-gutter-md">
+        <a href="../landing-page/AndaazSeLandingPage.html#home" class="font-label text-label-lg text-on-forest-muted py-1" data-design-text-token="label-lg">Home</a>
+        <a href="../landing-page/AndaazSeLandingPage.html#how-it-works" class="font-label text-label-lg text-on-forest-muted py-1" data-design-text-token="label-lg">How It Works</a>
+        <a href="../landing-page/AndaazSeLandingPage.html#our-story" class="font-label text-label-lg text-on-forest-muted py-1" data-design-text-token="label-lg">Our Story</a>
+        <a href="../recipes/MyRecipes.html" class="font-label text-label-lg text-on-forest-muted py-1" data-design-text-token="label-lg">My Recipes</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="flex-1">
+    <!-- B. Main Introduction & Submitted Media Summary (Soft White) -->
+    <section class="bg-soft-white border-b border-outline py-section-sm">
+      <div class="max-w-[1100px] mx-auto px-page-margin lg:px-gutter-2xl flex flex-col gap-gutter-xl">
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-xl items-center">
+          <!-- Subtle Recipe Thumbnail -->
+          <div class="md:col-span-4">
+            <div class="rounded-lg overflow-hidden border border-outline-strong bg-stone-grey aspect-[4/3]">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrA_HYHk1aFPp1sYH_WY4NKtXlJONvjXOiSrAVd-pB9YmGmYdbcJgwhEHIv-Eilet3Y--2i6-hYm0m459_yETZyMF5EcmhRgPYh-v7w5SjsAkgTZbwITsq953znTdQiuNV3VkefpO-FDRbhvkUJyLdYhtDHmocrd7Wz0PSBRjsrkJTn_TUaZkC9ZXb5Dm_drVblnoLKFbGN__pGN4-lTWfwa7jvDvj2zRR6RoNlTG7ToYyAFPhW_M7INJKwmjPzIQA" alt="Traditional family recipe dish in a heritage bowl" class="w-full h-full object-cover" data-stitch-original-src="e7bc941046598757===../../images/featured_gajar_halwa.jpg">
+            </div>
+          </div>
+
+          <!-- Editorial Heading, Recipe Title & Submitted Media -->
+          <div class="md:col-span-8 flex flex-col gap-gutter-md">
+            <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="w-8 h-px bg-muted-sage shrink-0" aria-hidden="true"></span>
+                <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">Preserving Family Heritage</span>
+              </div>
+
+              <!-- Preview State Switcher (for inspecting In Progress / Completed / Failed scenarios) -->
+              <div role="group" aria-label="Processing state preview" class="inline-flex items-center gap-1 p-1 rounded-sm bg-stone-grey border border-outline-strong">
+                <button type="button" data-scenario="in_progress" class="scenario-btn px-2.5 py-1 rounded-xs font-label text-label-sm bg-forest-green text-on-forest transition-colors duration-state-change">In Progress</button>
+                <button type="button" data-scenario="completed" class="scenario-btn px-2.5 py-1 rounded-xs font-label text-label-sm text-charcoal hover:bg-soft-white transition-colors duration-state-change">Completed</button>
+                <button type="button" data-scenario="failed" class="scenario-btn px-2.5 py-1 rounded-xs font-label text-label-sm text-charcoal hover:bg-soft-white transition-colors duration-state-change">Failed</button>
+              </div>
+            </div>
+
+            <h1 class="font-display text-display-lg-mobile lg:text-display-lg text-charcoal text-balance" data-design-text-token="display-lg">We&#39;re bringing your family recipe to life.</h1>
+
+            <p class="font-body text-body-lg text-muted-charcoal text-pretty max-w-prose" data-design-text-token="body-lg">Your memories are being carefully understood and transformed into a recipe worth preserving.</p>
+
+            <!-- Dynamic Recipe Title & Submitted Media Summary -->
+            <div class="pt-gutter-md border-t border-outline flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-md">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-label text-label-sm uppercase text-muted-charcoal" data-design-text-token="label-sm">Recipe</span>
+                <h2 id="processing-recipe-title" class="font-headline text-headline-md text-charcoal" data-design-text-token="headline-md">Grandmother&#39;s Gajar Ka Halwa</h2>
+              </div>
+
+              <!-- Submitted Media Chips (Only submitted media types are shown) -->
+              <div class="flex flex-col sm:items-end gap-1.5">
+                <span class="font-label text-label-sm uppercase text-muted-charcoal" data-design-text-token="label-sm">Submitted Memories</span>
+                <ul id="submitted-media-list" class="flex flex-wrap items-center gap-gutter-xs" aria-label="Submitted media summary">
+                  <li data-media-type="audio" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-stone-grey/70 border border-outline-strong font-label text-label-sm text-charcoal">
+                    <span class="material-symbols-outlined text-[15px] text-forest-green" aria-hidden="true">mic</span>
+                    <span data-design-text-token="label-sm">Audio recording</span>
+                  </li>
+                  <li data-media-type="video" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-stone-grey/70 border border-outline-strong font-label text-label-sm text-charcoal">
+                    <span class="material-symbols-outlined text-[15px] text-sage-text" aria-hidden="true">videocam</span>
+                    <span data-design-text-token="label-sm">Cooking video</span>
+                  </li>
+                  <li data-media-type="photos" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm bg-stone-grey/70 border border-outline-strong font-label text-label-sm text-charcoal">
+                    <span class="material-symbols-outlined text-[15px] text-burnt-copper-hover" aria-hidden="true">photo_camera</span>
+                    <span data-design-text-token="label-sm">Photographs</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- C. Processing Timeline & Supporting Details (Stone Grey) -->
+    <section class="bg-stone-grey py-section-sm lg:py-section-md">
+      <div class="max-w-[1100px] mx-auto px-page-margin lg:px-gutter-2xl grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
+
+        <!-- Left / Primary Column: Outcome Banner + 5-Stage Processing Timeline -->
+        <div class="lg:col-span-7 flex flex-col gap-gutter-xl">
+
+          <!-- Scenario A: Processing In Progress Banner -->
+          <div id="banner-in-progress" class="bg-soft-white border border-forest-green/40 rounded-lg p-gutter-xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)] flex flex-col gap-gutter-md">
+            <div class="flex items-start justify-between gap-gutter-md">
+              <div class="flex items-center gap-gutter-sm">
+                <span class="relative flex h-3 w-3 shrink-0" aria-hidden="true">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-forest-green opacity-60"></span>
+                  <span class="relative inline-flex rounded-full h-3 w-3 bg-forest-green"></span>
+                </span>
+                <span id="active-stage-badge" class="font-label text-label-md text-forest-green" data-design-text-token="label-md">Stage 02 of 05 in progress</span>
+              </div>
+              <span class="font-label text-label-sm text-muted-charcoal" data-design-text-token="label-sm">Careful analysis</span>
+            </div>
+
+            <p id="active-stage-summary" class="font-body text-body-md text-charcoal text-pretty" data-design-text-token="body-md">Listening to the original words and identifying the cooking instructions.</p>
+
+            <!-- Optional Backend Progress Bar (Hidden unless backend supplies numeric progress) -->
+            <div id="backend-progress-wrapper" hidden class="flex flex-col gap-1.5 pt-gutter-xs">
+              <div class="flex items-center justify-between font-label text-label-sm text-muted-charcoal tabular-nums">
+                <span>Processing progress</span>
+                <span id="backend-progress-label"></span>
+              </div>
+              <div class="w-full h-1.5 rounded-xs bg-stone-grey overflow-hidden">
+                <div id="backend-progress-bar" class="h-full bg-forest-green"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Scenario B: Processing Completed Card (Hidden by default) -->
+          <div id="banner-completed" hidden class="bg-soft-white border border-muted-sage rounded-lg p-gutter-xl lg:p-gutter-2xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)] flex flex-col gap-gutter-lg">
+            <div class="flex items-start gap-gutter-md">
+              <div class="w-11 h-11 rounded-md bg-stone-grey border border-muted-sage/50 text-sage-text flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">task_alt</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">Ready for Your Review</span>
+                <h3 class="font-headline text-headline-md text-charcoal text-balance" data-design-text-token="headline-md">Your family recipe is ready for review.</h3>
+                <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">We&#39;ve organised the cooking memories. Now it&#39;s your turn to review, edit and preserve the recipe.</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-gutter-md pt-gutter-sm border-t border-outline">
+              <a href="../recipes/MyRecipes.html" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-gutter-xl py-3 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card whitespace-nowrap">
+                <span data-design-text-token="label-lg">Review My Recipe</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Scenario C: Processing Failed Card (Hidden by default) -->
+          <div id="banner-failed" hidden role="alert" class="bg-soft-white border border-burnt-copper rounded-lg p-gutter-xl lg:p-gutter-2xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)] flex flex-col gap-gutter-lg">
+            <div class="flex items-start gap-gutter-md">
+              <div class="w-11 h-11 rounded-md bg-stone-grey border border-burnt-copper/40 text-burnt-copper-hover flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[24px]" aria-hidden="true">error_outline</span>
+              </div>
+              <div class="flex flex-col gap-gutter-xs">
+                <span class="font-label text-label-sm uppercase text-burnt-copper-hover" data-design-text-token="label-sm">Processing Interrupted</span>
+                <h3 class="font-headline text-headline-md text-charcoal text-balance" data-design-text-token="headline-md">We couldn&#39;t complete the recipe just yet.</h3>
+                <p id="failed-description-text" class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Something interrupted the process. Your original memories are safe. You can try processing again.</p>
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:items-center gap-gutter-md pt-gutter-sm border-t border-outline">
+              <button id="btn-retry-processing" type="button" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-gutter-xl py-3 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card whitespace-nowrap">
+                <span data-design-text-token="label-lg">Try Again</span>
+              </button>
+
+              <a href="../recipes/MyRecipes.html" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="w-full sm:w-auto inline-flex items-center justify-center px-gutter-lg py-3 rounded-sm bg-soft-white border border-outline-strong text-charcoal font-label text-label-lg transition-colors duration-state-change hover:bg-stone-grey whitespace-nowrap">
+                <span data-design-text-token="label-lg">Return to My Recipes</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- 5-Stage Processing Timeline -->
+          <div class="bg-soft-white border border-outline-strong rounded-lg p-gutter-xl lg:p-gutter-2xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)] flex flex-col gap-gutter-lg">
+            <div class="flex items-center justify-between gap-gutter-sm pb-gutter-md border-b border-outline">
+              <div class="flex flex-col gap-0.5">
+                <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">Processing Timeline</span>
+                <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">From memory to family recipe</h3>
+              </div>
+              <span class="font-label text-label-sm text-muted-charcoal tabular-nums" data-design-text-token="label-sm">5 stages</span>
+            </div>
+
+            <ol id="processing-stepper" class="flex flex-col gap-gutter-md">
+              <!-- Stage 01 -->
+              <li data-stage-id="1" class="stage-item rounded-md border p-gutter-md flex items-start gap-gutter-md transition-colors duration-state-change">
+                <div class="stage-icon-wrap w-9 h-9 rounded-sm flex items-center justify-center shrink-0 mt-0.5">
+                  <span class="stage-icon material-symbols-outlined text-[20px]" aria-hidden="true">check_circle</span>
+                </div>
+                <div class="flex-1 min-w-0 flex flex-col gap-1">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-xs">
+                    <span class="stage-eyebrow font-label text-label-sm uppercase tabular-nums" data-design-text-token="label-sm">Stage 01</span>
+                    <span class="stage-status-pill font-label text-label-sm px-2 py-0.5 rounded-xs" data-design-text-token="label-sm">Completed</span>
+                  </div>
+                  <h4 class="stage-title font-headline text-headline-sm" data-design-text-token="headline-sm">Uploading your memories</h4>
+                  <p class="stage-desc font-body text-body-sm text-pretty" data-design-text-token="body-sm">Securely transferring your recordings and photographs.</p>
+                </div>
+              </li>
+
+              <!-- Stage 02 -->
+              <li data-stage-id="2" class="stage-item rounded-md border p-gutter-md flex items-start gap-gutter-md transition-colors duration-state-change">
+                <div class="stage-icon-wrap w-9 h-9 rounded-sm flex items-center justify-center shrink-0 mt-0.5">
+                  <span class="stage-icon material-symbols-outlined text-[20px]" aria-hidden="true">graphic_eq</span>
+                </div>
+                <div class="flex-1 min-w-0 flex flex-col gap-1">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-xs">
+                    <span class="stage-eyebrow font-label text-label-sm uppercase tabular-nums" data-design-text-token="label-sm">Stage 02</span>
+                    <span class="stage-status-pill font-label text-label-sm px-2 py-0.5 rounded-xs inline-flex items-center gap-1.5" data-design-text-token="label-sm">In progress</span>
+                  </div>
+                  <h4 class="stage-title font-headline text-headline-sm" data-design-text-token="headline-sm">Understanding the conversation</h4>
+                  <p class="stage-desc font-body text-body-sm text-pretty" data-design-text-token="body-sm">Listening to the original words and identifying the cooking instructions.</p>
+                </div>
+              </li>
+
+              <!-- Stage 03 -->
+              <li data-stage-id="3" class="stage-item rounded-md border p-gutter-md flex items-start gap-gutter-md transition-colors duration-state-change">
+                <div class="stage-icon-wrap w-9 h-9 rounded-sm flex items-center justify-center shrink-0 mt-0.5">
+                  <span class="stage-icon material-symbols-outlined text-[20px]" aria-hidden="true">schedule</span>
+                </div>
+                <div class="flex-1 min-w-0 flex flex-col gap-1">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-xs">
+                    <span class="stage-eyebrow font-label text-label-sm uppercase tabular-nums" data-design-text-token="label-sm">Stage 03</span>
+                    <span class="stage-status-pill font-label text-label-sm px-2 py-0.5 rounded-xs" data-design-text-token="label-sm">Waiting</span>
+                  </div>
+                  <h4 class="stage-title font-headline text-headline-sm" data-design-text-token="headline-sm">Identifying ingredients</h4>
+                  <p class="stage-desc font-body text-body-sm text-pretty" data-design-text-token="body-sm">Recognising ingredients, quantities and their original expressions.</p>
+                </div>
+              </li>
+
+              <!-- Stage 04 -->
+              <li data-stage-id="4" class="stage-item rounded-md border p-gutter-md flex items-start gap-gutter-md transition-colors duration-state-change">
+                <div class="stage-icon-wrap w-9 h-9 rounded-sm flex items-center justify-center shrink-0 mt-0.5">
+                  <span class="stage-icon material-symbols-outlined text-[20px]" aria-hidden="true">schedule</span>
+                </div>
+                <div class="flex-1 min-w-0 flex flex-col gap-1">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-xs">
+                    <span class="stage-eyebrow font-label text-label-sm uppercase tabular-nums" data-design-text-token="label-sm">Stage 04</span>
+                    <span class="stage-status-pill font-label text-label-sm px-2 py-0.5 rounded-xs" data-design-text-token="label-sm">Waiting</span>
+                  </div>
+                  <h4 class="stage-title font-headline text-headline-sm" data-design-text-token="headline-sm">Reconstructing cooking steps</h4>
+                  <p class="stage-desc font-body text-body-sm text-pretty" data-design-text-token="body-sm">Organising the cooking process while preserving sensory details.</p>
+                </div>
+              </li>
+
+              <!-- Stage 05 -->
+              <li data-stage-id="5" class="stage-item rounded-md border p-gutter-md flex items-start gap-gutter-md transition-colors duration-state-change">
+                <div class="stage-icon-wrap w-9 h-9 rounded-sm flex items-center justify-center shrink-0 mt-0.5">
+                  <span class="stage-icon material-symbols-outlined text-[20px]" aria-hidden="true">schedule</span>
+                </div>
+                <div class="flex-1 min-w-0 flex flex-col gap-1">
+                  <div class="flex flex-wrap items-center justify-between gap-gutter-xs">
+                    <span class="stage-eyebrow font-label text-label-sm uppercase tabular-nums" data-design-text-token="label-sm">Stage 05</span>
+                    <span class="stage-status-pill font-label text-label-sm px-2 py-0.5 rounded-xs" data-design-text-token="label-sm">Waiting</span>
+                  </div>
+                  <h4 class="stage-title font-headline text-headline-sm" data-design-text-token="headline-sm">Preparing your recipe</h4>
+                  <p class="stage-desc font-body text-body-sm text-pretty" data-design-text-token="body-sm">Bringing everything together into an editable family recipe.</p>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+
+        <!-- Right / Secondary Column: Live Processing Details + Trust Message -->
+        <aside class="lg:col-span-5 flex flex-col gap-gutter-xl">
+
+          <!-- Live Processing Details Card -->
+          <div class="bg-soft-white border border-outline-strong rounded-lg p-gutter-xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)] flex flex-col gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-xs pb-gutter-md border-b border-outline">
+              <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">What We Look For</span>
+              <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Preserving every little detail</h3>
+              <p class="font-body text-body-sm text-muted-charcoal text-pretty" data-design-text-token="body-sm">These memory categories are identified and prepared for your review.</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-gutter-sm">
+              <!-- Category 1 -->
+              <div class="rounded-md border border-outline bg-stone-grey/35 p-gutter-md flex items-center gap-gutter-md">
+                <div class="w-9 h-9 rounded-sm bg-soft-white border border-outline-strong text-forest-green flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">record_voice_over</span>
+                </div>
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span class="font-label text-label-md text-charcoal" data-design-text-token="label-md">Original conversation</span>
+                  <span class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Spoken expressions in their natural language</span>
+                </div>
+              </div>
+
+              <!-- Category 2 -->
+              <div class="rounded-md border border-outline bg-stone-grey/35 p-gutter-md flex items-center gap-gutter-md">
+                <div class="w-9 h-9 rounded-sm bg-soft-white border border-outline-strong text-sage-text flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">eco</span>
+                </div>
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span class="font-label text-label-md text-charcoal" data-design-text-token="label-md">Ingredients</span>
+                  <span class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Staples, spices, and regional names mentioned</span>
+                </div>
+              </div>
+
+              <!-- Category 3 -->
+              <div class="rounded-md border border-outline bg-stone-grey/35 p-gutter-md flex items-center gap-gutter-md">
+                <div class="w-9 h-9 rounded-sm bg-soft-white border border-outline-strong text-burnt-copper-hover flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">local_fire_department</span>
+                </div>
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span class="font-label text-label-md text-charcoal" data-design-text-token="label-md">Cooking techniques</span>
+                  <span class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Tempering, slow simmering, and hand methods</span>
+                </div>
+              </div>
+
+              <!-- Category 4 -->
+              <div class="rounded-md border border-outline bg-stone-grey/35 p-gutter-md flex items-center gap-gutter-md">
+                <div class="w-9 h-9 rounded-sm bg-soft-white border border-outline-strong text-forest-green flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">air</span>
+                </div>
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span class="font-label text-label-md text-charcoal" data-design-text-token="label-md">Aroma and texture</span>
+                  <span class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Visual, sound, and fragrance cues from the kitchen</span>
+                </div>
+              </div>
+
+              <!-- Category 5 -->
+              <div class="rounded-md border border-outline bg-stone-grey/35 p-gutter-md flex items-center gap-gutter-md sm:col-span-2 lg:col-span-1">
+                <div class="w-9 h-9 rounded-sm bg-soft-white border border-outline-strong text-burnt-copper-hover flex items-center justify-center shrink-0">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">help_outline</span>
+                </div>
+                <div class="flex flex-col gap-0.5 min-w-0">
+                  <span class="font-label text-label-md text-charcoal" data-design-text-token="label-md">Uncertain quantities</span>
+                  <span class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Approximate measures flagged for your review</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Important Trust Message Card -->
+          <div class="bg-forest-green border border-forest-green-border rounded-lg p-gutter-xl text-on-forest flex flex-col gap-gutter-md">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[22px] text-copper-highlight shrink-0" aria-hidden="true">verified_user</span>
+              <h3 class="font-headline text-headline-sm text-on-forest" data-design-text-token="headline-sm">Nothing gets lost in translation.</h3>
+            </div>
+            <p class="font-body text-body-md text-on-forest-muted text-pretty" data-design-text-token="body-md">We preserve your family&#39;s original expressions and flag anything that needs confirmation. AI will never silently invent missing measurements.</p>
+          </div>
+
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <!-- D. Footer (Consistent with Landing Page, My Recipes & Preserve a Recipe) -->
+  <footer class="bg-soft-white border-t border-outline py-gutter-2xl">
+    <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl flex flex-col gap-gutter-xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-xs">
+          <span class="font-headline text-headline-sm text-forest-green" data-design-text-token="headline-sm">AI Andaaz Se</span>
+          <p class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Recipes are instructions. Traditions are stories.</p>
+        </div>
+
+        <nav aria-label="Footer navigation" class="flex flex-wrap items-center gap-gutter-lg">
+          <a href="../landing-page/AndaazSeLandingPage.html#home" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">Home</a>
+          <a href="../landing-page/AndaazSeLandingPage.html#how-it-works" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">How It Works</a>
+          <a href="../landing-page/AndaazSeLandingPage.html#our-story" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">Our Story</a>
+          <a href="../recipes/MyRecipes.html" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">My Recipes</a>
+          <a href="#privacy" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">Privacy</a>
+        </nav>
+      </div>
+
+      <div class="pt-gutter-lg border-t border-outline flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+        <p class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Made with love for the recipes that bring us together.</p>
+        <p class="font-label text-label-sm text-muted-charcoal" data-design-text-token="label-sm">WeMakeDevs Winter Hacks 2026</p>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      // Mobile menu drawer
+      var toggle = document.getElementById('mobile-menu-toggle');
+      var drawer = document.getElementById('mobile-nav-drawer');
+      if (toggle && drawer) {
+        toggle.addEventListener('click', function () {
+          var isHidden = drawer.hasAttribute('hidden');
+          if (isHidden) {
+            drawer.removeAttribute('hidden');
+            toggle.setAttribute('aria-expanded', 'true');
+          } else {
+            drawer.setAttribute('hidden', '');
+            toggle.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+
+      // Dynamic recipe title & submitted media (only show submitted media types)
+      var processingState = {
+        recipeTitle: "Grandmother's Gajar Ka Halwa",
+        submittedMedia: ['audio', 'video', 'photos'],
+        storageConfirmed: true,
+        backendProgressPercent: null
+      };
+
+      var titleEl = document.getElementById('processing-recipe-title');
+      if (titleEl && processingState.recipeTitle) {
+        titleEl.textContent = processingState.recipeTitle;
+      }
+
+      var mediaItems = document.querySelectorAll('#submitted-media-list [data-media-type]');
+      mediaItems.forEach(function (item) {
+        var type = item.getAttribute('data-media-type');
+        if (processingState.submittedMedia.indexOf(type) === -1) {
+          item.setAttribute('hidden', '');
+        } else {
+          item.removeAttribute('hidden');
+        }
+      });
+
+      // Stage definitions and 4-state styling (waiting, in_progress, completed, failed)
+      var stageDescriptions = {
+        1: 'Securely transferring your recordings and photographs.',
+        2: 'Listening to the original words and identifying the cooking instructions.',
+        3: 'Recognising ingredients, quantities and their original expressions.',
+        4: 'Organising the cooking process while preserving sensory details.',
+        5: 'Bringing everything together into an editable family recipe.'
+      };
+
+      var stageTitles = {
+        1: 'Uploading your memories',
+        2: 'Understanding the conversation',
+        3: 'Identifying ingredients',
+        4: 'Reconstructing cooking steps',
+        5: 'Preparing your recipe'
+      };
+
+      function applyStageStatus(el, status) {
+        var iconWrap = el.querySelector('.stage-icon-wrap');
+        var icon = el.querySelector('.stage-icon');
+        var eyebrow = el.querySelector('.stage-eyebrow');
+        var pill = el.querySelector('.stage-status-pill');
+        var title = el.querySelector('.stage-title');
+        var desc = el.querySelector('.stage-desc');
+
+        el.className = 'stage-item rounded-md border p-gutter-md flex items-start gap-gutter-md transition-colors duration-state-change';
+        iconWrap.className = 'stage-icon-wrap w-9 h-9 rounded-sm flex items-center justify-center shrink-0 mt-0.5';
+        eyebrow.className = 'stage-eyebrow font-label text-label-sm uppercase tabular-nums';
+        pill.className = 'stage-status-pill font-label text-label-sm px-2 py-0.5 rounded-xs inline-flex items-center gap-1.5';
+        title.className = 'stage-title font-headline text-headline-sm';
+        desc.className = 'stage-desc font-body text-body-sm text-pretty';
+
+        if (status === 'completed') {
+          el.classList.add('border-muted-sage/60', 'bg-stone-grey/35');
+          iconWrap.classList.add('bg-muted-sage/20', 'text-sage-text');
+          icon.textContent = 'check_circle';
+          eyebrow.classList.add('text-sage-text');
+          pill.classList.add('bg-muted-sage/20', 'text-sage-text');
+          pill.textContent = 'Completed';
+          title.classList.add('text-charcoal');
+          desc.classList.add('text-muted-charcoal');
+        } else if (status === 'in_progress') {
+          el.classList.add('border-forest-green', 'bg-forest-green');
+          iconWrap.classList.add('bg-forest-green-hover', 'text-copper-highlight', 'border', 'border-forest-green-border');
+          icon.textContent = 'graphic_eq';
+          eyebrow.classList.add('text-copper-highlight');
+          pill.classList.add('bg-forest-green-hover', 'text-on-forest', 'border', 'border-forest-green-border');
+          pill.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-copper-highlight animate-pulse" aria-hidden="true"></span><span>In progress</span>';
+          title.classList.add('text-on-forest');
+          desc.classList.add('text-on-forest-muted');
+        } else if (status === 'failed') {
+          el.classList.add('border-burnt-copper', 'bg-soft-white');
+          iconWrap.classList.add('bg-burnt-copper/10', 'text-burnt-copper-hover');
+          icon.textContent = 'error_outline';
+          eyebrow.classList.add('text-burnt-copper-hover');
+          pill.classList.add('bg-burnt-copper/10', 'text-burnt-copper-hover');
+          pill.textContent = 'Failed';
+          title.classList.add('text-charcoal');
+          desc.classList.add('text-muted-charcoal');
+        } else {
+          el.classList.add('border-outline', 'bg-soft-white');
+          iconWrap.classList.add('bg-stone-grey/60', 'text-muted-charcoal');
+          icon.textContent = 'schedule';
+          eyebrow.classList.add('text-muted-charcoal');
+          pill.classList.add('bg-stone-grey/60', 'text-muted-charcoal');
+          pill.textContent = 'Waiting';
+          title.classList.add('text-muted-charcoal');
+          desc.classList.add('text-muted-charcoal');
+        }
+      }
+
+      var bannerInProgress = document.getElementById('banner-in-progress');
+      var bannerCompleted = document.getElementById('banner-completed');
+      var bannerFailed = document.getElementById('banner-failed');
+      var activeStageBadge = document.getElementById('active-stage-badge');
+      var activeStageSummary = document.getElementById('active-stage-summary');
+      var failedDescText = document.getElementById('failed-description-text');
+      var scenarioBtns = document.querySelectorAll('.scenario-btn');
+      var stageItems = document.querySelectorAll('.stage-item');
+
+      function setScenario(scenario) {
+        bannerInProgress.setAttribute('hidden', '');
+        bannerCompleted.setAttribute('hidden', '');
+        bannerFailed.setAttribute('hidden', '');
+
+        scenarioBtns.forEach(function (btn) {
+          var active = btn.getAttribute('data-scenario') === scenario;
+          if (active) {
+            btn.classList.add('bg-forest-green', 'text-on-forest');
+            btn.classList.remove('text-charcoal', 'hover:bg-soft-white');
+          } else {
+            btn.classList.remove('bg-forest-green', 'text-on-forest');
+            btn.classList.add('text-charcoal', 'hover:bg-soft-white');
+          }
+        });
+
+        var stageMap = {};
+        if (scenario === 'completed') {
+          bannerCompleted.removeAttribute('hidden');
+          stageMap = { 1: 'completed', 2: 'completed', 3: 'completed', 4: 'completed', 5: 'completed' };
+        } else if (scenario === 'failed') {
+          bannerFailed.removeAttribute('hidden');
+          if (failedDescText) {
+            failedDescText.textContent = processingState.storageConfirmed
+              ? 'Something interrupted the process. Your original memories are safe. You can try processing again.'
+              : 'Something interrupted the process before completion. Please try processing again.';
+          }
+          stageMap = { 1: 'completed', 2: 'completed', 3: 'failed', 4: 'waiting', 5: 'waiting' };
+        } else {
+          bannerInProgress.removeAttribute('hidden');
+          if (activeStageBadge) activeStageBadge.textContent = 'Stage 02 of 05 · ' + stageTitles[2];
+          if (activeStageSummary) activeStageSummary.textContent = stageDescriptions[2];
+          stageMap = { 1: 'completed', 2: 'in_progress', 3: 'waiting', 4: 'waiting', 5: 'waiting' };
+        }
+
+        stageItems.forEach(function (el) {
+          var id = parseInt(el.getAttribute('data-stage-id'), 10);
+          applyStageStatus(el, stageMap[id] || 'waiting');
+        });
+      }
+
+      scenarioBtns.forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          setScenario(btn.getAttribute('data-scenario'));
+        });
+      });
+
+      var retryBtn = document.getElementById('btn-retry-processing');
+      if (retryBtn) {
+        retryBtn.addEventListener('click', function () {
+          setScenario('in_progress');
+        });
+      }
+
+      // Initialize default state: Processing in progress (Stage 02 active)
+      setScenario('in_progress');
+    })();
+  </script>
+
+
+</body></html>

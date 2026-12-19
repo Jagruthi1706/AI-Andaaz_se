@@ -1,0 +1,176 @@
+@import "tailwindcss";
+
+@theme {
+  /* Color Palette — AI Andaaz Se Design Tokens */
+  --color-forest-green: #263A32;
+  --color-forest-green-hover: #20342D;
+  --color-forest-green-border: #374B43;
+  --color-stone-grey: #E5E5DD;
+  --color-burnt-copper: #A65F43;
+  --color-burnt-copper-hover: #8F4C32;
+  --color-muted-sage: #788675;
+  --color-sage-text: #3D4A3C;
+  --color-charcoal: #282B28;
+  --color-muted-charcoal: #5C5F5B;
+  --color-soft-white: #F5F5F0;
+  --color-on-forest: #F5F5F0;
+  --color-on-forest-muted: #DEE4DF;
+  --color-copper-highlight: #E99777;
+  --color-primary: #A65F43;
+  --color-primary-hover: #8F4C32;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #3D4A3C;
+  --color-on-secondary: #FFFFFF;
+  --color-surface: #F5F5F0;
+  --color-on-surface: #282B28;
+  --color-surface-container: #E5E5DD;
+  --color-on-surface-container: #282B28;
+  --color-surface-card: #F5F5F0;
+  --color-on-surface-card: #282B28;
+  --color-outline: #D2D4CC;
+  --color-outline-strong: #B8BCB4;
+
+  /* Border Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  /* Spacing Tokens */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-gutter-2xl: 48px;
+  --spacing-section-sm: 56px;
+  --spacing-section-md: 80px;
+  --spacing-section-lg: 112px;
+  --spacing-page-margin: 24px;
+
+  /* Typography */
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-headline: "Playfair Display", Georgia, serif;
+  --font-quote: "Playfair Display", Georgia, serif;
+  --font-handwritten: "Caveat", cursive;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-label: "Inter", system-ui, -apple-system, sans-serif;
+
+  /* Type Scale */
+  --text-display-lg: 56px;
+  --text-display-lg--line-height: 64px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 500;
+
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-display-lg-mobile--font-weight: 500;
+
+  --text-headline-lg: 40px;
+  --text-headline-lg--line-height: 48px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 500;
+
+  --text-headline-lg-mobile: 28px;
+  --text-headline-lg-mobile--line-height: 34px;
+  --text-headline-lg-mobile--letter-spacing: -0.2px;
+  --text-headline-lg-mobile--font-weight: 500;
+
+  --text-headline-md: 28px;
+  --text-headline-md--line-height: 36px;
+  --text-headline-md--letter-spacing: -0.15px;
+  --text-headline-md--font-weight: 500;
+
+  --text-headline-sm: 22px;
+  --text-headline-sm--line-height: 30px;
+  --text-headline-sm--letter-spacing: 0px;
+  --text-headline-sm--font-weight: 500;
+
+  --text-quote-lg: 24px;
+  --text-quote-lg--line-height: 34px;
+  --text-quote-lg--letter-spacing: 0px;
+  --text-quote-lg--font-weight: 400;
+
+  --text-handwritten-md: 22px;
+  --text-handwritten-md--line-height: 28px;
+  --text-handwritten-md--letter-spacing: 0.2px;
+  --text-handwritten-md--font-weight: 500;
+
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 29px;
+  --text-body-lg--letter-spacing: 0px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 16px;
+  --text-body-md--line-height: 26px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+
+  --text-body-sm: 14px;
+  --text-body-sm--line-height: 22px;
+  --text-body-sm--letter-spacing: 0.1px;
+  --text-body-sm--font-weight: 400;
+
+  --text-label-lg: 15px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0.1px;
+  --text-label-lg--font-weight: 500;
+
+  --text-label-md: 13px;
+  --text-label-md--line-height: 18px;
+  --text-label-md--letter-spacing: 0.4px;
+  --text-label-md--font-weight: 500;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.6px;
+  --text-label-sm--font-weight: 500;
+
+  /* Transition Timing */
+  --transition-duration-state-change: 150ms;
+  --transition-duration-surface-enter: 280ms;
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+}
+
+@layer base {
+  .material-symbols-outlined {
+    display: inline-block;
+    width: 1em;
+    height: 1em;
+    line-height: 1 !important;
+    box-sizing: content-box;
+    overflow: hidden;
+    white-space: nowrap;
+    direction: ltr;
+    vertical-align: middle;
+    font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@media print {
+  header, footer, .no-print {
+    display: none !important;
+  }
+  body {
+    background: #FFFFFF !important;
+    color: #282B28 !important;
+  }
+}

@@ -1,0 +1,514 @@
+<!DOCTYPE html><html lang="en" class="scroll-smooth"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Andaaz Se — Recipes are instructions. Traditions are stories.</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'forest-green': '#263A32',
+        'forest-green-hover': '#20342D',
+        'forest-green-border': '#374B43',
+        'stone-grey': '#E5E5DD',
+        'burnt-copper': '#A65F43',
+        'burnt-copper-hover': '#8F4C32',
+        'muted-sage': '#788675',
+        'sage-text': '#3D4A3C',
+        'charcoal': '#282B28',
+        'muted-charcoal': '#5C5F5B',
+        'soft-white': '#F5F5F0',
+        'on-forest': '#F5F5F0',
+        'on-forest-muted': '#DEE4DF',
+        'copper-highlight': '#E99777',
+        'primary': '#A65F43',
+        'primary-hover': '#8F4C32',
+        'on-primary': '#FFFFFF',
+        'secondary': '#3D4A3C',
+        'on-secondary': '#FFFFFF',
+        'surface': '#F5F5F0',
+        'on-surface': '#282B28',
+        'surface-container': '#E5E5DD',
+        'on-surface-container': '#282B28',
+        'surface-card': '#F5F5F0',
+        'on-surface-card': '#282B28',
+        'outline': '#D2D4CC',
+        'outline-strong': '#B8BCB4',
+      },
+      borderRadius: {
+        'xs': '4px',
+        'sm': '6px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '16px',
+        'gutter-lg': '24px',
+        'gutter-xl': '32px',
+        'gutter-2xl': '48px',
+        'section-sm': '56px',
+        'section-md': '80px',
+        'section-lg': '112px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Playfair Display"', 'sans-serif'],
+        'headline': ['"Playfair Display"', 'sans-serif'],
+        'quote': ['"Playfair Display"', 'sans-serif'],
+        'handwritten': ['"Caveat"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-lg': ['56px', { lineHeight: '64px', letterSpacing: '-0.5px', fontWeight: '500' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.25px', fontWeight: '500' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.2px', fontWeight: '500' }],
+        'headline-md': ['28px', { lineHeight: '36px', letterSpacing: '-0.15px', fontWeight: '500' }],
+        'headline-sm': ['22px', { lineHeight: '30px', letterSpacing: '0px', fontWeight: '500' }],
+        'quote-lg': ['24px', { lineHeight: '34px', letterSpacing: '0px', fontWeight: '400' }],
+        'handwritten-md': ['22px', { lineHeight: '28px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'body-lg': ['18px', { lineHeight: '29px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['16px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['14px', { lineHeight: '22px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['15px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['13px', { lineHeight: '18px', letterSpacing: '0.4px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.6px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'surface-enter': '280ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;1,400&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="min-h-[1024px] bg-surface text-on-surface font-body antialiased selection:bg-stone-grey selection:text-charcoal" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+  <!-- A. Navigation -->
+  <header class="sticky top-0 z-40 bg-soft-white border-b border-outline">
+    <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl h-20 flex items-center justify-between gap-gutter-lg">
+      <!-- Brand Mark & Name -->
+      <a href="#home" class="flex items-center gap-gutter-sm group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm">
+        <svg class="w-8 h-8 text-forest-green shrink-0" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M5 7.5C5 6.39543 5.89543 5.5 7 5.5H13.5C14.8807 5.5 16 6.61929 16 8V25.5C16 24.6716 15.3284 24 14.5 24H7C5.89543 24 5 23.1046 5 22V7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+          <path d="M27 7.5C27 6.39543 26.1046 5.5 25 5.5H18.5C17.1193 5.5 16 6.61929 16 8V25.5C16 24.6716 16.6716 24 17.5 24H25C26.1046 24 27 23.1046 27 22V7.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+          <path d="M19.5 11.5C21.2 11.5 22.8 10.6 23.5 9.5C23.5 11.8 22 13.8 19.5 14" stroke="#A65F43" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
+          <path d="M8.5 11.5H12.5M8.5 15.5H12.5" stroke="#788675" stroke-width="1.4" stroke-linecap="round"></path>
+        </svg>
+        <span class="font-headline text-headline-sm text-forest-green tracking-tight" data-design-text-token="headline-sm">Andaaz Se</span>
+      </a>
+
+      <!-- Desktop Navigation Links -->
+      <nav aria-label="Primary navigation" class="hidden md:flex items-center gap-gutter-xl">
+        <a href="#home" class="font-label text-label-lg text-charcoal hover:text-primary transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">Home</a>
+        <a href="#how-it-works" class="font-label text-label-lg text-muted-charcoal hover:text-primary transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">How It Works</a>
+        <a href="#our-story" class="font-label text-label-lg text-muted-charcoal hover:text-primary transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">Our Story</a>
+        <a href="#featured-recipe" class="font-label text-label-lg text-muted-charcoal hover:text-primary transition-colors duration-state-change ease-state-change whitespace-nowrap" data-design-text-token="label-lg">My Recipes</a>
+      </nav>
+
+      <!-- Primary CTA & Mobile Menu Toggle -->
+      <div class="flex items-center gap-gutter-sm">
+        <!-- COMPONENT: button-primary -->
+        <a href="#preserve" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="hidden sm:inline-flex items-center justify-center gap-2 px-gutter-lg py-2.5 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface whitespace-nowrap">
+          <span data-design-text-token="label-lg">Preserve a Recipe</span>
+        </a>
+
+        <!-- COMPONENT: button-icon -->
+        <button id="mobile-menu-toggle" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-nav-drawer" class="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-sm border border-outline bg-soft-white text-charcoal transition-colors duration-state-change ease-state-change hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div id="mobile-nav-drawer" hidden class="md:hidden border-t border-outline bg-soft-white px-page-margin py-gutter-lg">
+      <nav aria-label="Mobile navigation" class="flex flex-col gap-gutter-md">
+        <a href="#home" class="font-label text-label-lg text-charcoal py-1" data-design-text-token="label-lg">Home</a>
+        <a href="#how-it-works" class="font-label text-label-lg text-muted-charcoal py-1" data-design-text-token="label-lg">How It Works</a>
+        <a href="#our-story" class="font-label text-label-lg text-muted-charcoal py-1" data-design-text-token="label-lg">Our Story</a>
+        <a href="#featured-recipe" class="font-label text-label-lg text-muted-charcoal py-1" data-design-text-token="label-lg">My Recipes</a>
+        <a href="#preserve" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="mt-2 inline-flex items-center justify-center gap-2 px-gutter-lg py-3 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover">
+          <span data-design-text-token="label-lg">Preserve a Recipe</span>
+        </a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <!-- B. Hero Section (Soft White) -->
+    <section id="home" class="py-section-sm lg:py-section-md bg-soft-white">
+      <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl lg:gap-gutter-2xl items-center">
+          <!-- Left Editorial Column -->
+          <div class="lg:col-span-6 flex flex-col gap-gutter-lg">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-8 h-px bg-muted-sage shrink-0" aria-hidden="true"></span>
+              <span class="font-label text-label-md uppercase text-forest-green" data-design-text-token="label-md">Recipes are instructions. Traditions are stories.</span>
+            </div>
+
+            <!-- COMPONENT: typography-display -->
+            <h1 data-component-id="typography-display" data-component-type="typography" data-component-variant="display" data-design-text-token="display-lg" class="font-display text-display-lg-mobile lg:text-display-lg text-charcoal text-balance">Every family has a recipe. Every recipe has a story.</h1>
+
+            <!-- COMPONENT: typography-body -->
+            <p data-component-id="typography-body" data-component-type="typography" data-component-variant="body" data-design-text-token="body-lg" class="font-body text-body-lg text-muted-charcoal max-w-prose text-pretty">Preserve the flavours, memories and little secrets behind your family&#39;s favourite recipes. Record the way your loved ones cook and let AI turn those moments into recipes worth passing down.</p>
+
+            <div class="flex flex-wrap items-center gap-gutter-md pt-gutter-xs">
+              <!-- COMPONENT: button-primary -->
+              <a href="#preserve" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-gutter-lg py-3 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface whitespace-nowrap">
+                <span data-design-text-token="label-lg">Preserve a Recipe</span>
+              </a>
+
+              <!-- COMPONENT: button-secondary -->
+              <a href="#our-story" data-component-id="button-secondary" data-component-type="button" data-component-variant="secondary" class="inline-flex items-center justify-center gap-2 px-gutter-lg py-3 rounded-sm bg-soft-white border border-outline-strong text-charcoal font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-stone-grey focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface whitespace-nowrap">
+                <span data-design-text-token="label-lg">Discover Our Story</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Right Editorial Photography Column -->
+          <div class="lg:col-span-6">
+            <figure class="bg-stone-grey border border-outline-strong rounded-lg p-gutter-sm lg:p-gutter-md shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)]">
+              <div class="overflow-hidden rounded-md">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCQygWqnbLpF4Ii9KVmwSKMT6Pf-MVBIMEVYaKrljEBVe0rlgCdAbZuUz9d90GmzZ7m9wafDB2xOQTCruaiUNx9yFnCnT-mXJxtztpZGKygaBXcFIBurnKpboitxJ_vz10SEptgzdSU6Zg3uTxnqUxaKmudIBxYXaCVuOlkqRFA1Oq0ZoGLHS4fWFbvPM1ATHjQJyHkYWo7IT8mDpc69-HMf7Gk_nROfy7_kFq9jtbXXGo9KH6UFCArOZNvAnbLYc-hWRw" alt="An Indian grandmother smiling warmly while cooking a traditional family dish in a brass kadhai in her sunlit kitchen" class="w-full aspect-[4/3] object-cover">
+              </div>
+              <figcaption class="pt-gutter-md px-gutter-xs flex items-center justify-between gap-gutter-md">
+                <span class="font-handwritten text-handwritten-md text-burnt-copper-hover" data-design-text-token="handwritten-md">Sunday morning in Nani&#39;s kitchen</span>
+                <span class="font-label text-label-sm text-muted-charcoal" data-design-text-token="label-sm">Family Archive · 01</span>
+              </figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- C. Emotional Storytelling Section (Deep Forest Green) -->
+    <section id="our-story" class="bg-forest-green border-y border-forest-green-border py-section-sm lg:py-section-lg">
+      <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl">
+        <div class="max-w-2xl mx-auto text-center flex flex-col items-center gap-gutter-md mb-gutter-2xl">
+          <span class="font-label text-label-sm uppercase text-copper-highlight" data-design-text-token="label-sm">The Unspoken Craft</span>
+          <h2 class="font-headline text-headline-lg-mobile lg:text-headline-lg text-on-forest text-balance" data-design-text-token="headline-lg">Some recipes cannot be measured in cups.</h2>
+          <p class="font-body text-body-lg text-on-forest-muted text-pretty" data-design-text-token="body-lg">They live in a pinch of this, a little of that, and the wisdom of hands that have made them a thousand times.</p>
+        </div>
+
+        <!-- Three Editorial Quote Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+          <!-- COMPONENT: card-elevated -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-soft-white text-charcoal border border-forest-green-border rounded-md p-gutter-xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.12)] flex flex-col justify-between gap-gutter-lg">
+            <header class="flex flex-col gap-gutter-md">
+              <span class="w-8 h-px bg-burnt-copper" aria-hidden="true"></span>
+              <h3 class="font-quote italic text-quote-lg text-charcoal text-pretty" data-design-text-token="quote-lg">&#34;Add ghee until the kitchen smells right.&#34;</h3>
+            </header>
+            <div class="pt-gutter-md border-t border-outline">
+              <p class="font-handwritten text-handwritten-md text-burnt-copper-hover" data-design-text-token="handwritten-md">Guided by aroma, not a spoon</p>
+            </div>
+          </article>
+
+          <!-- COMPONENT: card-elevated -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-soft-white text-charcoal border border-forest-green-border rounded-md p-gutter-xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.12)] flex flex-col justify-between gap-gutter-lg">
+            <header class="flex flex-col gap-gutter-md">
+              <span class="w-8 h-px bg-burnt-copper" aria-hidden="true"></span>
+              <h3 class="font-quote italic text-quote-lg text-charcoal text-pretty" data-design-text-token="quote-lg">&#34;Roast until the raw smell disappears.&#34;</h3>
+            </header>
+            <div class="pt-gutter-md border-t border-outline">
+              <p class="font-handwritten text-handwritten-md text-burnt-copper-hover" data-design-text-token="handwritten-md">Patience over a low flame</p>
+            </div>
+          </article>
+
+          <!-- COMPONENT: card-elevated -->
+          <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="h-full bg-soft-white text-charcoal border border-forest-green-border rounded-md p-gutter-xl shadow-[0_8px_24px_-6px_rgba(40,43,40,0.12)] flex flex-col justify-between gap-gutter-lg">
+            <header class="flex flex-col gap-gutter-md">
+              <span class="w-8 h-px bg-burnt-copper" aria-hidden="true"></span>
+              <h3 class="font-quote italic text-quote-lg text-charcoal text-pretty" data-design-text-token="quote-lg">&#34;Cook until it reaches the right consistency.&#34;</h3>
+            </header>
+            <div class="pt-gutter-md border-t border-outline">
+              <p class="font-handwritten text-handwritten-md text-burnt-copper-hover" data-design-text-token="handwritten-md">What the hands already know</p>
+            </div>
+          </article>
+        </div>
+
+        <p class="mt-gutter-xl max-w-2xl mx-auto text-center font-body text-body-md text-on-forest-muted text-pretty" data-design-text-token="body-md">
+          Traditional cooking knowledge is passed down through senses, stories, and quiet intuition. When we only write down gram weights, we lose the soul of the dish. Andaaz Se preserves the way your family actually cooks.
+        </p>
+      </div>
+    </section>
+
+    <!-- D. How It Works (Stone Grey) -->
+    <section id="how-it-works" class="py-section-sm lg:py-section-lg bg-stone-grey">
+      <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl">
+        <div class="max-w-2xl flex flex-col gap-gutter-sm mb-gutter-2xl">
+          <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">How It Works</span>
+          <h2 class="font-headline text-headline-lg-mobile lg:text-headline-lg text-charcoal text-balance" data-design-text-token="headline-lg">From cherished memories to recipes that last.</h2>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-gutter-xl items-stretch">
+          <!-- Step 01 -->
+          <article class="flex flex-col gap-gutter-md">
+            <div class="overflow-hidden rounded-md border border-outline-strong bg-soft-white">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBWUvmr1hZe0DU13F4L9Ee51AbpyyEzFVfJvIbUxnXW3ttsvyojDpZUsiVjAL0eBfmQxY8CsWpdWSNzn29jO0nR1DVbgn6rqmNRaFR8oKO6Squ1MBDiQ6jqs0U1xaPebdiolU1nWq82qW1UMz9LhGFbvIUt1pNb51eEuSJZGhxzqVbPeYP0REf9ooVvFwuJ7v2TdvDm10F-94R8kWHYpZJ1rxlbL-XTK7iTdwtueV-82AoPLS0pQoOlPShgY6B5" alt="Family member recording a grandmother tempering whole spices in a brass pan" class="w-full aspect-[4/3] object-cover">
+            </div>
+            <div class="flex items-center gap-gutter-sm pt-gutter-xs">
+              <span class="font-headline text-headline-sm text-forest-green tabular-nums" data-design-text-token="headline-sm">01</span>
+              <span class="flex-1 h-px bg-outline-strong" aria-hidden="true"></span>
+            </div>
+            <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Capture the moment</h3>
+            <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Record your grandmother cooking, upload a video or add photographs.</p>
+          </article>
+
+          <!-- Step 02 -->
+          <article class="flex flex-col gap-gutter-md">
+            <div class="overflow-hidden rounded-md border border-outline-strong bg-soft-white">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAcI_D4tFUEjCwjeqG4LiKJ63nbpQ9TQtXernzC_yCx-ljCsMl6pPIRt0IPqJUVfAARCCpgECMZI-BhWVxNRVPANGQGhjlbNVPCaYGl39rlehbN_M0ATKWJ9Oa-poKrKd69XzX-dqEgpRRU1wCBXPQSosouS_pn9kFLngS3Hw8s04vMWBSIZWwb0KlcAnq8TCvrrNBOoEyF2G-fPU7O3wIN1WPG90iXSCGkip5W4y4y2evbiJb5ppGr9EZ5SqO38JFeZTsk" alt="Handwritten recipe notebook beside small brass bowls of whole Indian spices" class="w-full aspect-[4/3] object-cover">
+            </div>
+            <div class="flex items-center gap-gutter-sm pt-gutter-xs">
+              <span class="font-headline text-headline-sm text-forest-green tabular-nums" data-design-text-token="headline-sm">02</span>
+              <span class="flex-1 h-px bg-outline-strong" aria-hidden="true"></span>
+            </div>
+            <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Understand the tradition</h3>
+            <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">AI helps identify ingredients, cooking steps and sensory instructions from the original conversation.</p>
+          </article>
+
+          <!-- Step 03 -->
+          <article class="flex flex-col gap-gutter-md">
+            <div class="overflow-hidden rounded-md border border-outline-strong bg-soft-white">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAJ4Gu35Lty4heQu0s08rN8126k0qWSYVSTB6kD4xSKC7O_qvRWrKnM1iejWCvUd16RyCMUQFAykzL0bu0Y8vsiKGe92NfxFytenrEmDL2VHGynVfqIR8DjEcoWLA68xfsqidmYC8YXV4IbInghcnLSij0XOVlz5TruR-ZXfdQt2dfv8CTrE-TYseTgMp1HRCwUidxvoiEIn350FE0SluVuSDi6wPITnqvz_RqXszAkg_X1uuPv14olnkM-7VVX6l0" alt="Cloth-bound heirloom family cookbook open beside a brass cup of masala chai" class="w-full aspect-[4/3] object-cover">
+            </div>
+            <div class="flex items-center gap-gutter-sm pt-gutter-xs">
+              <span class="font-headline text-headline-sm text-forest-green tabular-nums" data-design-text-token="headline-sm">03</span>
+              <span class="flex-1 h-px bg-outline-strong" aria-hidden="true"></span>
+            </div>
+            <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Preserve it forever</h3>
+            <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Review, edit and save a beautiful family recipe that future generations can follow.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- E. Why Andaaz Se? (Soft White) -->
+    <section class="bg-soft-white border-y border-outline py-section-sm lg:py-section-lg">
+      <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl lg:gap-gutter-2xl items-center">
+          <!-- Left Editorial Portrait -->
+          <div class="lg:col-span-5">
+            <figure class="bg-stone-grey border border-outline-strong rounded-lg p-gutter-sm shadow-[0_8px_24px_-6px_rgba(40,43,40,0.06)]">
+              <div class="overflow-hidden rounded-md">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrA8JKYr866_RXi-snUUdqru3f4jIh4Digvpahv3Z8o0oC9rrvyHcRaK_siGnRkkPy1yhY8gc94Xd9iCv9VXp9aaHKOnerezUJFSQOfpiACJ_GEwKToBtYm0K_zSaHs_6vbrMH6XpAj11NFyofj91KGUJUn686JHN9cAga2nUKX1VRCB3jIwJ9hrNmh5d9AnX60TJt35A-QabC-gh8y1VddVgMS0mNKHEvy89iez14XYZlYYGVeSy9MRmRki" alt="Elderly Indian woman&#39;s hands gently mixing spices and dough in a hammered brass vessel" class="w-full aspect-[3/4] object-cover">
+              </div>
+              <figcaption class="pt-gutter-sm px-gutter-xs pb-gutter-xs flex items-center justify-between">
+                <span class="font-handwritten text-handwritten-md text-burnt-copper-hover" data-design-text-token="handwritten-md">Every gesture tells a story</span>
+                <svg class="w-5 h-5 text-muted-sage shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 21C12 21 12 12 18 6C12 6 7 10 7 16C7 18.5 9 20.5 12 21Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"></path>
+                  <path d="M12 21V11" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"></path>
+                </svg>
+              </figcaption>
+            </figure>
+          </div>
+
+          <!-- Right Feature Highlights -->
+          <div class="lg:col-span-7 flex flex-col gap-gutter-xl">
+            <div class="flex flex-col gap-gutter-sm">
+              <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">Why Andaaz Se</span>
+              <h2 class="font-headline text-headline-lg-mobile lg:text-headline-lg text-charcoal text-balance" data-design-text-token="headline-lg">More than ingredients. More than instructions.</h2>
+            </div>
+
+            <div class="flex flex-col divide-y divide-outline border-y border-outline">
+              <div class="py-gutter-lg flex flex-col sm:flex-row sm:items-baseline gap-gutter-sm sm:gap-gutter-lg">
+                <span class="font-label text-label-sm text-forest-green shrink-0 w-8 tabular-nums" data-design-text-token="label-sm">01</span>
+                <div class="flex flex-col gap-gutter-xs">
+                  <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Preserve the original voice.</h3>
+                  <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Keep the original expressions and language of the person sharing the recipe.</p>
+                </div>
+              </div>
+
+              <div class="py-gutter-lg flex flex-col sm:flex-row sm:items-baseline gap-gutter-sm sm:gap-gutter-lg">
+                <span class="font-label text-label-sm text-forest-green shrink-0 w-8 tabular-nums" data-design-text-token="label-sm">02</span>
+                <div class="flex flex-col gap-gutter-xs">
+                  <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Never lose the little details.</h3>
+                  <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Capture sensory instructions, cooking techniques and traditional knowledge.</p>
+                </div>
+              </div>
+
+              <div class="py-gutter-lg flex flex-col sm:flex-row sm:items-baseline gap-gutter-sm sm:gap-gutter-lg">
+                <span class="font-label text-label-sm text-forest-green shrink-0 w-8 tabular-nums" data-design-text-token="label-sm">03</span>
+                <div class="flex flex-col gap-gutter-xs">
+                  <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Respect what is unknown.</h3>
+                  <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Unspecified quantities remain unspecified until someone confirms them.</p>
+                </div>
+              </div>
+
+              <div class="py-gutter-lg flex flex-col sm:flex-row sm:items-baseline gap-gutter-sm sm:gap-gutter-lg">
+                <span class="font-label text-label-sm text-forest-green shrink-0 w-8 tabular-nums" data-design-text-token="label-sm">04</span>
+                <div class="flex flex-col gap-gutter-xs">
+                  <h3 class="font-headline text-headline-sm text-charcoal" data-design-text-token="headline-sm">Keep memories together.</h3>
+                  <p class="font-body text-body-md text-muted-charcoal text-pretty" data-design-text-token="body-md">Preserve photographs, voice recordings and the stories behind every dish.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- F. Featured Recipe (Stone Grey) -->
+    <section id="featured-recipe" class="py-section-sm lg:py-section-lg bg-stone-grey">
+      <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl">
+        <div class="flex flex-col gap-gutter-sm mb-gutter-xl">
+          <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">From the Family Cookbook</span>
+          <h2 class="font-headline text-headline-lg-mobile lg:text-headline-lg text-charcoal text-balance" data-design-text-token="headline-lg">A recipe worth passing down.</h2>
+        </div>
+
+        <!-- COMPONENT: card-action -->
+        <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-soft-white text-charcoal border border-outline-strong rounded-lg shadow-[0_8px_24px_-6px_rgba(40,43,40,0.08)] overflow-hidden">
+          <div class="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+            <!-- Left Cookbook Photo Page -->
+            <div class="lg:col-span-6 p-gutter-md lg:p-gutter-lg bg-forest-green border-b lg:border-b-0 lg:border-r border-forest-green-border flex flex-col justify-center">
+              <div class="overflow-hidden rounded-md border border-forest-green-border">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrDem-wkon_jgi8aj9Yu9g_LRI-p53j9hkItFmI8pd0ymLf62nHN0907gjGIDU8EAo4YLKiY6wq6A4TKZTYWIL0JWBTCD8CVWPjvYxGnXj-wAfyOOsiqbOY7EHQmqjuYkc6e4LoJOCCJUK7Mjc24xm_hn9GIet3xJ8eStE5482O8u88wtidrWBOjgidhT0xmnvYfDU_E26cH7wfBYDKrKC_e5GN2FNSVj4nlDCbf2vigZYTsHeEawXgbGuscs2bZQw" alt="Grandmother&#39;s Gajar Ka Halwa served in a handcrafted brass bowl garnished with pistachios, almonds, and khoya" class="w-full aspect-[4/3] object-cover">
+              </div>
+            </div>
+
+            <!-- Right Cookbook Editorial Page -->
+            <div class="lg:col-span-6 p-gutter-xl lg:p-gutter-2xl flex flex-col justify-between gap-gutter-lg">
+              <div class="flex flex-col gap-gutter-md">
+                <div class="flex items-center justify-between gap-gutter-md">
+                  <span class="font-label text-label-sm uppercase text-sage-text" data-design-text-token="label-sm">Traditional Indian Dessert</span>
+                  <span class="font-label text-label-sm text-muted-charcoal" data-design-text-token="label-sm">Page 14</span>
+                </div>
+
+                <h3 class="font-headline text-headline-md lg:text-headline-lg text-charcoal text-balance" data-design-text-token="headline-md">Grandmother&#39;s Gajar Ka Halwa</h3>
+
+                <p class="font-body text-body-lg text-muted-charcoal text-pretty" data-design-text-token="body-lg">Slow-cooked carrots, milk, ghee and the familiar warmth of a winter kitchen. A family favourite made with patience and generations of love.</p>
+
+                <p class="font-handwritten text-handwritten-md text-burnt-copper-hover" data-design-text-token="handwritten-md">&#34;Best made slowly with red winter carrots and whole cardamom&#34;</p>
+              </div>
+
+              <footer class="pt-gutter-lg border-t border-outline flex flex-wrap items-center justify-between gap-gutter-md">
+                <div class="flex items-center gap-gutter-sm">
+                  <span class="material-symbols-outlined text-[18px] text-muted-sage" aria-hidden="true">skillet</span>
+                  <span class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Contributor: <strong class="font-medium text-charcoal">Grandma&#39;s kitchen</strong></span>
+                </div>
+
+                <!-- COMPONENT: button-primary -->
+                <a href="#preserve" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" class="inline-flex items-center justify-center gap-2 px-gutter-lg py-3 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card whitespace-nowrap">
+                  <span data-design-text-token="label-lg">Explore This Recipe</span>
+                </a>
+              </footer>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- G. Closing CTA (Deep Forest Green) -->
+    <section id="preserve" class="bg-forest-green border-t border-forest-green-border py-section-sm lg:py-section-lg">
+      <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl">
+        <div class="bg-soft-white border border-forest-green-border rounded-lg p-gutter-xl lg:p-gutter-2xl text-center max-w-3xl mx-auto shadow-[0_8px_24px_-6px_rgba(40,43,40,0.12)] flex flex-col items-center gap-gutter-lg">
+          <svg class="w-8 h-8 text-muted-sage" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M16 4C16 4 16 14 23 20C16 20 9 16 9 10C9 7 12 4.5 16 4Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"></path>
+            <path d="M16 28V12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path>
+            <path d="M7 24H25" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"></path>
+          </svg>
+
+          <h2 class="font-headline text-headline-lg-mobile lg:text-headline-lg text-charcoal text-balance max-w-xl" data-design-text-token="headline-lg">Someone in your family knows a recipe worth remembering.</h2>
+
+          <p class="font-body text-body-lg text-muted-charcoal max-w-lg text-pretty" data-design-text-token="body-lg">Start preserving the flavours and stories that make your family unique.</p>
+
+          <!-- COMPONENT: button-with-icon -->
+          <a href="#home" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" class="inline-flex items-center justify-center gap-2 px-gutter-xl py-3.5 rounded-sm bg-primary text-on-primary font-label text-label-lg transition-colors duration-state-change ease-state-change hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface-card whitespace-nowrap">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">mic</span>
+            <span data-design-text-token="label-lg">Preserve Your First Recipe</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- H. Footer (Soft White) -->
+  <footer class="bg-soft-white border-t border-outline py-gutter-2xl">
+    <div class="max-w-[1200px] mx-auto px-page-margin lg:px-gutter-2xl flex flex-col gap-gutter-xl">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-xs">
+          <span class="font-headline text-headline-sm text-forest-green" data-design-text-token="headline-sm">Andaaz Se</span>
+          <p class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Recipes are instructions. Traditions are stories.</p>
+        </div>
+
+        <nav aria-label="Footer navigation" class="flex flex-wrap items-center gap-gutter-lg">
+          <a href="#home" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">Home</a>
+          <a href="#how-it-works" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">How It Works</a>
+          <a href="#our-story" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">Our Story</a>
+          <a href="#featured-recipe" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">My Recipes</a>
+          <a href="#privacy" class="font-label text-label-lg text-muted-charcoal hover:text-forest-green transition-colors duration-state-change" data-design-text-token="label-lg">Privacy</a>
+        </nav>
+      </div>
+
+      <div class="pt-gutter-lg border-t border-outline flex flex-col sm:flex-row sm:items-center justify-between gap-gutter-sm">
+        <p class="font-body text-body-sm text-muted-charcoal" data-design-text-token="body-sm">Made with love for the recipes that bring us together.</p>
+        <p class="font-label text-label-sm text-muted-charcoal" data-design-text-token="label-sm">WeMakeDevs Winter Hacks 2026</p>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      var toggle = document.getElementById('mobile-menu-toggle');
+      var drawer = document.getElementById('mobile-nav-drawer');
+      if (!toggle || !drawer) return;
+
+      toggle.addEventListener('click', function () {
+        var isHidden = drawer.hasAttribute('hidden');
+        if (isHidden) {
+          drawer.removeAttribute('hidden');
+          toggle.setAttribute('aria-expanded', 'true');
+        } else {
+          drawer.setAttribute('hidden', '');
+          toggle.setAttribute('aria-expanded', 'false');
+        }
+      });
+
+      var links = drawer.querySelectorAll('a');
+      links.forEach(function (link) {
+        link.addEventListener('click', function () {
+          drawer.setAttribute('hidden', '');
+          toggle.setAttribute('aria-expanded', 'false');
+        });
+      });
+    })();
+  </script>
+
+
+</body></html>
