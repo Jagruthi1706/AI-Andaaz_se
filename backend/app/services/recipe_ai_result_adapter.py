@@ -47,7 +47,7 @@ def adapt_recipe_ai_result(
         if evidence_id in evidence_by_id:
             raise RecipeAIResultAdapterError(f"Duplicate application evidence ID: {evidence_id}")
         evidence_by_id[evidence_id] = item
-        if item.get("evidence_type") == "visual_observation":
+        if item.get("evidence_type") in {"visual_observation", "visual_ingredient_recognition"}:
             canonical_frame_to_app[f"frame:{evidence_id}"] = evidence_id
 
     allowed_segments = set(output.segment_ids)

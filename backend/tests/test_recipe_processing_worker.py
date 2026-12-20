@@ -18,6 +18,8 @@ from app.services.transcription_provider import ProviderTranscriptSegment, Trans
 from app.services.transcription_repository import TranscriptionJobRepository
 from app.services.transcription_worker import TranscriptionWorker
 from app.services.visual_media import PreparedImage, PreparedVideo, VideoFrame, VisualMediaError
+from AI.recipe_intelligence.ingredient_reconciliation import reconcile_ingredients
+from AI.recipe_intelligence.schemas import Confidence, EvidenceReference, Ingredient, RecipeStatus, SourceType
 
 
 class FakeImageService:
@@ -656,6 +658,89 @@ def test_successfully_prepared_cached_video_does_not_retry(tmp_path):
     assert not pending
     assert not failed
     assert warnings == []
+
+
+def test_worker_maps_visual_ingredient_when_frame_has_no_visual_observation(tmp_path):
+    repository = RecipeRepository(tmp_path / "visual-ingredient-only.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "visual-ingredient-only.sqlite3")
+    recipe = repository.create_recipe("Visual ingredient only")
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/ingredient-only.mp4", "video/mp4")
+    canonical_frame_id = f"frame:{asset['sample_id']}:frame:F1"
+    visual_ingredient = Ingredient(
+        name="carrot",
+        original_expression="Orange carrot pieces",
+        quantity=None,
+        quantity_type="unspecified",
+        source_type=SourceType.VISUAL,
+        confidence=Confidence.MEDIUM,
+        evidence=EvidenceReference(frame_ids=[canonical_frame_id]),
+    )
+    repository.update_asset(asset["sample_id"], processing_metadata={
+        "video_inspected": True,
+        "video_preparation_status": "completed",
+        "frame_extraction_status": "completed",
+        "visual_status": "completed",
+        "recognition_status": "completed",
+        "has_audio": False,
+        "frames": [{"frame_id": "F1", "timestamp_seconds": 3.5}],
+        "visual_observations": [],
+        "visual_ingredients": [visual_ingredient.model_dump(mode="json")],
+    })
+    job, _ = repository.create_or_get_processing_job(recipe["recipe_id"])
+    pipeline_inputs = []
+
+    def pipeline_factory():
+        def generate(_text, _segments, ingredients, observations, *, qwen_client=None):
+            assert observations == []
+            return RecipeResult(
+                recipe_id="internal-id",
+                recipe_name="Carrot dish",
+                status=RecipeStatus.NEEDS_REVIEW,
+                human_verified=False,
+                ingredients=list(ingredients),
+                visual_observations=[],
+            )
+
+        pipeline = RecipeAIPipeline(
+            extract_ingredients_fn=lambda *_args, **_kwargs: [],
+            reconcile_ingredients_fn=reconcile_ingredients,
+            extract_sensory_fn=lambda *_args, **_kwargs: SensoryKnowledgeResult([], [], []),
+            generate_recipe_fn=generate,
+        )
+
+        class RecordingPipeline:
+            def run(self, pipeline_input, *, qwen_client=None):
+                pipeline_inputs.append(pipeline_input)
+                return pipeline.run(pipeline_input, qwen_client=qwen_client)
+
+        return RecordingPipeline()
+
+    def preparation_must_not_run():
+        raise AssertionError("cached video must not be prepared again")
+
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=preparation_must_not_run,
+        recipe_ai_pipeline_factory=pipeline_factory,
+    )
+    assert worker.process_next_pending()
+
+    saved = repository.get_recipe(recipe["recipe_id"])
+    result = repository.get_processing_job(job["job_id"])["result"]
+    assert len(pipeline_inputs) == 1
+    assert pipeline_inputs[0].frame_ids == frozenset({canonical_frame_id})
+    assert pipeline_inputs[0].visual_observations == ()
+    ingredient_evidence = [
+        item for item in result["evidence"]
+        if item["evidence_type"] == "visual_ingredient_recognition"
+    ]
+    assert len(ingredient_evidence) == 1
+    assert ingredient_evidence[0]["evidence_id"] == f"{asset['sample_id']}:frame:F1"
+    assert result["generated_recipe"]["ingredients"][0]["evidence_ids"] == [
+        f"{asset['sample_id']}:frame:F1"
+    ]
+    assert saved["generated_recipe"]["ingredients"][0]["quantity"] is None
 
 
 def test_visual_failure_keeps_successful_audio_evidence_in_aggregation():

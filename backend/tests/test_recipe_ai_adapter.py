@@ -7,6 +7,7 @@ from app.services.recipe_ai_adapter import (
     canonical_segment_id,
     get_canonical_evidence_ids,
 )
+from app.services.evidence_aggregation import aggregate_recipe_evidence
 
 
 def test_multiple_transcript_segments_preserve_timestamps_language_and_uncertainty():
@@ -154,6 +155,102 @@ def test_uploaded_image_has_no_timestamp_and_preserves_app_metadata():
     assert metadata["label"] == "onion"
     assert "temporary_path" not in metadata
     assert "path" not in metadata
+
+
+def test_aggregator_registers_visual_ingredient_only_frame_as_evidence():
+    ingredient = {
+        "name": "carrot",
+        "original_expression": "Orange carrot pieces",
+        "source_type": "visual",
+        "confidence": "medium",
+        "evidence": {
+            "segment_ids": [],
+            "frame_ids": ["frame:sample-5:frame:F1"],
+        },
+    }
+    asset = {
+        "sample_id": "sample-5",
+        "processing_metadata": {
+            "visual_observations": [],
+            "visual_ingredients": [ingredient],
+            "frames": [{"frame_id": "F1", "timestamp_seconds": 4.25}],
+        },
+    }
+    aggregate = aggregate_recipe_evidence([asset], {})
+    adapted = adapt_recipe_evidence(aggregate)
+
+    assert aggregate["evidence"] == [{
+        "evidence_id": "sample-5:frame:F1",
+        "evidence_type": "visual_ingredient_recognition",
+        "sample_id": "sample-5",
+        "kind": "ingredient",
+        "label": "carrot",
+        "description": "Orange carrot pieces",
+        "confidence": "medium",
+        "timestamp_seconds": 4.25,
+    }]
+    assert adapted.frame_ids == frozenset({"frame:sample-5:frame:F1"})
+    assert adapted.visual_observations == ()
+
+
+def test_aggregator_keeps_existing_observation_without_duplicate_ingredient_evidence():
+    asset = {
+        "sample_id": "sample-6",
+        "processing_metadata": {
+            "visual_observations": [{
+                "evidence_id": "sample-6:frame:F1",
+                "evidence_type": "visual_observation",
+                "sample_id": "sample-6",
+                "kind": "ingredient",
+                "label": "carrot",
+                "description": "Orange carrot pieces",
+                "confidence": "medium",
+                "timestamp_seconds": 4.25,
+            }],
+            "visual_ingredients": [{
+                "name": "carrot",
+                "original_expression": "Orange carrot pieces",
+                "source_type": "visual",
+                "confidence": "medium",
+                "evidence": {"segment_ids": [], "frame_ids": ["frame:sample-6:frame:F1"]},
+            }],
+        },
+    }
+    aggregate = aggregate_recipe_evidence([asset], {})
+    assert [item["evidence_type"] for item in aggregate["evidence"]] == ["visual_observation"]
+    assert adapt_recipe_evidence(aggregate).frame_ids == frozenset({"frame:sample-6:frame:F1"})
+
+
+def test_visual_observation_without_recognized_ingredient_remains_valid_frame_evidence():
+    asset = {
+        "sample_id": "sample-7",
+        "processing_metadata": {
+            "visual_observations": [{
+                "evidence_id": "sample-7:frame:F1",
+                "evidence_type": "visual_observation",
+                "sample_id": "sample-7",
+                "kind": "appearance",
+                "label": "pan",
+                "description": "A shallow pan is visible",
+                "confidence": "medium",
+                "timestamp_seconds": 4.25,
+            }],
+            "visual_ingredients": [],
+        },
+    }
+    adapted = adapt_recipe_evidence(aggregate_recipe_evidence([asset], {}))
+    assert adapted.frame_ids == frozenset({"frame:sample-7:frame:F1"})
+    assert len(adapted.visual_observations) == 1
+
+
+def test_frame_with_neither_visual_output_adds_no_evidence():
+    aggregate = aggregate_recipe_evidence([{
+        "sample_id": "sample-8",
+        "processing_metadata": {"visual_observations": [], "visual_ingredients": []},
+    }], {})
+    adapted = adapt_recipe_evidence(aggregate)
+    assert aggregate["evidence"] == []
+    assert adapted.frame_ids == frozenset()
 
 
 @pytest.mark.parametrize(

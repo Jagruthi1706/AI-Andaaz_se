@@ -133,6 +133,20 @@ def adapt_recipe_evidence(
             visual_observations.append(observation)
             visual_metadata.append(metadata)
             frame_ids.add(observation.frame_id)
+        elif evidence_type == "visual_ingredient_recognition":
+            app_evidence_id = _optional_nonempty_string(item.get("evidence_id"))
+            if app_evidence_id is None:
+                raise EvidenceAdapterError(
+                    f"Visual ingredient evidence item at index {index} is missing evidence_id."
+                )
+            canonical_id = canonical_frame_id(app_evidence_id)
+            frame_ids.add(canonical_id)
+            metadata = _safe_original_metadata(item)
+            metadata.update({
+                "app_evidence_id": app_evidence_id,
+                "canonical_frame_id": canonical_id,
+            })
+            visual_metadata.append(metadata)
 
     transcript_text = _combined_transcript_text(
         transcript_segments,

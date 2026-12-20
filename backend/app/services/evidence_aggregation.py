@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from typing import Any
 
 
@@ -59,12 +60,31 @@ def aggregate_recipe_evidence(
                 warnings.append(f"audio_transcription_failed:{sample_id}")
 
         observations = metadata.get("visual_observations", [])
+        observation_evidence_ids: set[str] = set()
         if isinstance(observations, list):
             for observation in observations:
                 if not isinstance(observation, dict):
                     continue
                 evidence.append(observation)
+                evidence_id = observation.get("evidence_id")
+                if isinstance(evidence_id, str):
+                    observation_evidence_ids.add(evidence_id)
                 successful_modalities.add("visual")
+
+        # Ingredient recognition is independent from visual observation analysis.
+        # When Qwen recognized ingredients on a frame with no visual observations,
+        # retain the real recognition output as its own evidence record. Reuse the
+        # original app frame ID encoded in the canonical frame reference.
+        ingredient_evidence = _visual_ingredient_evidence(
+            sample_id,
+            metadata.get("visual_ingredients", []),
+            metadata.get("frames", []),
+            observation_evidence_ids,
+            asset.get("media_type"),
+        )
+        evidence.extend(ingredient_evidence)
+        if ingredient_evidence:
+            successful_modalities.add("visual")
         visual_status = metadata.get("visual_status")
         frame_extraction_status = metadata.get("frame_extraction_status")
         if frame_extraction_status == "failed":
@@ -116,3 +136,84 @@ def aggregate_recipe_evidence(
         "warnings": list(dict.fromkeys(warnings)),
         "successful_modalities": sorted(successful_modalities),
     }
+
+
+def _visual_ingredient_evidence(
+    sample_id: str,
+    ingredients: Any,
+    frames: Any,
+    existing_observation_ids: set[str],
+    media_type: Any,
+) -> list[dict[str, Any]]:
+    if not isinstance(ingredients, list):
+        return []
+    timestamps: dict[str, float] = {}
+    valid_app_frame_ids: set[str] = set()
+    if isinstance(frames, list):
+        for frame in frames:
+            if not isinstance(frame, dict):
+                continue
+            frame_id = frame.get("frame_id")
+            timestamp = frame.get("timestamp_seconds")
+            if isinstance(frame_id, str) and isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool):
+                timestamps[f"{sample_id}:frame:{frame_id}"] = float(timestamp)
+                valid_app_frame_ids.add(f"{sample_id}:frame:{frame_id}")
+            elif isinstance(frame_id, str):
+                valid_app_frame_ids.add(f"{sample_id}:frame:{frame_id}")
+    if media_type == "image":
+        valid_app_frame_ids.add(f"{sample_id}:image")
+
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for ingredient in ingredients:
+        if not isinstance(ingredient, dict) or ingredient.get("source_type") != "visual":
+            continue
+        evidence_ref = ingredient.get("evidence")
+        frame_ids = evidence_ref.get("frame_ids") if isinstance(evidence_ref, dict) else None
+        if not isinstance(frame_ids, list):
+            continue
+        for canonical_id in frame_ids:
+            if not isinstance(canonical_id, str) or not canonical_id.startswith("frame:"):
+                continue
+            app_evidence_id = canonical_id[len("frame:"):]
+            if app_evidence_id not in valid_app_frame_ids or app_evidence_id in existing_observation_ids:
+                continue
+            grouped[app_evidence_id].append(ingredient)
+
+    records: list[dict[str, Any]] = []
+    for app_evidence_id, frame_ingredients in grouped.items():
+        names = list(dict.fromkeys(
+            item["name"] for item in frame_ingredients
+            if isinstance(item.get("name"), str) and item["name"].strip()
+        ))
+        if not names:
+            continue
+        descriptions: list[str] = []
+        for item in frame_ingredients:
+            expression = item.get("original_expression")
+            if isinstance(expression, str) and expression.strip() and expression not in descriptions:
+                descriptions.append(expression)
+            visual_descriptions = item.get("visual_descriptions", [])
+            if isinstance(visual_descriptions, list):
+                for description in visual_descriptions:
+                    if isinstance(description, str) and description.strip() and description not in descriptions:
+                        descriptions.append(description)
+        confidence_rank = {"low": 0, "medium": 1, "high": 2}
+        confidences = [
+            item.get("confidence") for item in frame_ingredients
+            if item.get("confidence") in confidence_rank
+        ]
+        record: dict[str, Any] = {
+            "evidence_id": app_evidence_id,
+            "evidence_type": "visual_ingredient_recognition",
+            "sample_id": sample_id,
+            "kind": "ingredient",
+            "label": ", ".join(names),
+        }
+        if descriptions:
+            record["description"] = "; ".join(descriptions)
+        if confidences:
+            record["confidence"] = min(confidences, key=confidence_rank.__getitem__)
+        if app_evidence_id in timestamps:
+            record["timestamp_seconds"] = timestamps[app_evidence_id]
+        records.append(record)
+    return records

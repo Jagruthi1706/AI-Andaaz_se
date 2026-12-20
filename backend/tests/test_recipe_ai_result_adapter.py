@@ -117,6 +117,36 @@ def test_missing_quantity_stays_null_and_review_is_conservative(evidence):
     assert result.warnings == ["Human review required.", "no_visual_ingredients"]
 
 
+def test_maps_visual_ingredient_only_frame_to_application_evidence_id():
+    frame_id = "frame:video:frame:F1"
+    ingredient = Ingredient(
+        name="carrot",
+        original_expression="Orange carrot pieces",
+        quantity=None,
+        quantity_type="unspecified",
+        source_type=SourceType.VISUAL,
+        confidence=Confidence.MEDIUM,
+        evidence=EvidenceReference(frame_ids=[frame_id]),
+    )
+    output = _output(ingredients=[ingredient])
+    ingredient_evidence = [{
+        "evidence_id": "video:frame:F1",
+        "evidence_type": "visual_ingredient_recognition",
+        "sample_id": "video",
+        "kind": "ingredient",
+        "label": "carrot",
+        "description": "Orange carrot pieces",
+        "confidence": "medium",
+    }]
+
+    result = adapt_recipe_ai_result(
+        output, recipe_id="R-visual-only", evidence=ingredient_evidence
+    )
+
+    assert result.ingredients[0].evidence_ids == ["video:frame:F1"]
+    assert result.ingredients[0].quantity is None
+
+
 @pytest.mark.parametrize("bad_id", ["forged", "frame:missing"])
 def test_unknown_evidence_is_rejected(evidence, bad_id):
     is_frame = bad_id.startswith("frame:")
