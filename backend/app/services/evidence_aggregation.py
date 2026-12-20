@@ -66,7 +66,12 @@ def aggregate_recipe_evidence(
                 evidence.append(observation)
                 successful_modalities.add("visual")
         visual_status = metadata.get("visual_status")
-        if visual_status in {"provider_disabled", "failed"}:
+        frame_extraction_status = metadata.get("frame_extraction_status")
+        if frame_extraction_status == "failed":
+            details = metadata.get("visual_warnings", [])
+            failure = next((item for item in details if isinstance(item, str)), "frame_extraction_failed")
+            warnings.append(f"frame_extraction_failed:{sample_id}:{failure}")
+        elif visual_status in {"provider_disabled", "failed"}:
             warnings.append(f"visual_analysis_{visual_status}:{sample_id}")
         recognition_status = metadata.get("recognition_status")
         if recognition_status in {"failed", "partial"}:

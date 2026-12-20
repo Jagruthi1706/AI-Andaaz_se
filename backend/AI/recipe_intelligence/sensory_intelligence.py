@@ -10,7 +10,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .qwen_client import QwenClient
+from .qwen_client import QwenClient, QwenRateLimitError
 from .schemas import (
     SensoryCue,
     SensoryCueType,
@@ -44,6 +44,17 @@ markdown, explanations, conventional cooking advice, or unsupported observations
 
 class SensoryIntelligenceError(ValueError):
     """Raised when model output is invalid or lacks supported evidence."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "sensory_extraction_failed",
+        provider_metadata: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.provider_metadata = provider_metadata or {}
 
 
 @dataclass(frozen=True)
@@ -88,6 +99,12 @@ def extract_sensory_knowledge(
             temperature=0.1,
             max_tokens=3072,
         )
+    except QwenRateLimitError as exc:
+        raise SensoryIntelligenceError(
+            "Qwen sensory knowledge request was rate limited.",
+            code=exc.code,
+            provider_metadata=exc.provider_metadata,
+        ) from None
     except Exception:
         raise SensoryIntelligenceError("Qwen sensory knowledge request failed.") from None
 

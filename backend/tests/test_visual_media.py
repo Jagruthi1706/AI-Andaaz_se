@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from PIL import Image
 
 from app.core.config import Settings
 from app.services.media import MediaObjectInfo
@@ -38,6 +39,10 @@ class FakeMediaService:
                 {"codec_type": "audio", "codec_name": "aac"},
             ],
         }
+
+
+def _write_jpeg(path, color=(120, 80, 40)):
+    Image.new("RGB", (96, 64), color).save(path, format="JPEG")
 
 
 def test_image_validation_and_prepared_file_cleanup(tmp_path, monkeypatch):
@@ -96,7 +101,11 @@ def test_video_extracts_periodic_scene_and_key_frames_with_timestamps(tmp_path, 
             method, timestamp, content = "key_frame", timestamps_by_method["pict_type"], b"keyframe"
         output_pattern = Path(command[-1])
         output_path = output_pattern.with_name(output_pattern.name.replace("%05d", "00001"))
-        output_path.write_bytes(content)
+        _write_jpeg(output_path, {
+            "periodic": (120, 80, 40),
+            "scene_change": (20, 160, 70),
+            "key_frame": (40, 50, 210),
+        }[method])
         return subprocess.CompletedProcess(command, 0, "", f"[Parsed_showinfo] pts_time:{timestamp}\n")
 
     monkeypatch.setattr("app.services.visual_media.subprocess.run", fake_run)
@@ -116,7 +125,7 @@ def test_nearly_identical_frames_at_same_time_are_deduplicated(tmp_path, monkeyp
     def fake_run(command, **kwargs):
         output_pattern = Path(command[-1])
         output = output_pattern.with_name(output_pattern.name.replace("%05d", "00001"))
-        output.write_bytes(b"same frame")
+        _write_jpeg(output)
         return subprocess.CompletedProcess(command, 0, "", "[x] pts_time:1.000000")
 
     monkeypatch.setattr("app.services.visual_media.subprocess.run", fake_run)
@@ -125,3 +134,47 @@ def test_nearly_identical_frames_at_same_time_are_deduplicated(tmp_path, monkeyp
         assert len(prepared.frames) == 1
         path = prepared.frames[0].path
     assert not path.exists()
+
+
+def test_simple_periodic_fallback_recovers_readable_frame_after_filtered_passes_fail(monkeypatch):
+    settings = Settings(visual_frame_interval_seconds=10, visual_max_frames_per_video=6)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        filter_graph = command[command.index("-vf") + 1]
+        if "mpdecimate" in filter_graph:
+            return subprocess.CompletedProcess(command, 1, "", "Invalid data found while processing input")
+        output = Path(command[-1]).with_name(Path(command[-1]).name.replace("%05d", "00001"))
+        _write_jpeg(output)
+        return subprocess.CompletedProcess(command, 0, "", "[showinfo] pts_time:2.000000")
+
+    monkeypatch.setattr("app.services.visual_media.subprocess.run", fake_run)
+    service = VideoFrameExtractionService(settings, FakeMediaService())
+    with service.prepare_video("uploads/cook.mp4") as prepared:
+        assert len(prepared.frames) == 1
+        assert prepared.frames[0].extraction_method == "fallback_periodic"
+        assert prepared.frames[0].timestamp_seconds == 2.0
+        assert all("-map" in command and "0:v:0" in command for command in calls)
+    assert len(calls) == 4
+
+
+def test_all_frame_passes_failure_retains_safe_concise_diagnostics(monkeypatch):
+    settings = Settings(visual_frame_interval_seconds=10, visual_max_frames_per_video=6)
+    calls = []
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(
+            command, 1, "", "Error opening input file C:\\private\\secret.mp4: Invalid data"
+        )
+
+    monkeypatch.setattr("app.services.visual_media.subprocess.run", fake_run)
+    service = VideoFrameExtractionService(settings, FakeMediaService())
+    with pytest.raises(VisualMediaError) as raised:
+        with service.prepare_video("uploads/cook.mp4"):
+            pytest.fail("No frames should be yielded")
+    assert raised.value.code == "no_video_frames"
+    assert len(raised.value.diagnostics) == 4
+    assert all(any(name in item for name in ("periodic", "scene_change", "key_frame", "fallback_periodic")) for item in raised.value.diagnostics)
+    assert all("secret.mp4" not in item and "C:\\private" not in item for item in raised.value.diagnostics)

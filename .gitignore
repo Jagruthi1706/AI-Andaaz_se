@@ -10,3 +10,6 @@ backend/data/
 
 # AI Studio generated logs
 frontend/.aistudio/**/.system_generated/logs/
+
+# Local runtime database and generated data
+/data/

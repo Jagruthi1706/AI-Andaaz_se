@@ -15,6 +15,9 @@ from typing import Any
 from uuid import uuid4
 
 
+_UNSET = object()
+
+
 class RecipeNotFoundError(LookupError):
     pass
 
@@ -222,24 +225,34 @@ class RecipeRepository:
         *,
         integrity_status: str | None = None,
         processing_status: str | None = None,
-        error_code: str | None = None,
-        error_message: str | None = None,
+        error_code: str | None | object = _UNSET,
+        error_message: str | None | object = _UNSET,
         processing_metadata: dict[str, Any] | None = None,
     ) -> None:
         with self._connection() as connection:
             row = connection.execute(
-                "SELECT processing_metadata_json FROM media_assets WHERE sample_id = ?", (sample_id,)
+                "SELECT processing_metadata_json, error_code, error_message "
+                "FROM media_assets WHERE sample_id = ?", (sample_id,)
             ).fetchone()
             if row is None:
                 raise KeyError(sample_id)
             metadata = json.loads(row["processing_metadata_json"] or "{}")
             if processing_metadata is not None:
                 metadata.update(processing_metadata)
+            persisted_error_code = row["error_code"] if error_code is _UNSET else error_code
+            persisted_error_message = row["error_message"] if error_message is _UNSET else error_message
             connection.execute(
                 "UPDATE media_assets SET integrity_status = COALESCE(?, integrity_status), "
                 "processing_status = COALESCE(?, processing_status), error_code = ?, error_message = ?, "
                 "processing_metadata_json = ? WHERE sample_id = ?",
-                (integrity_status, processing_status, error_code, error_message, json.dumps(metadata, ensure_ascii=False), sample_id),
+                (
+                    integrity_status,
+                    processing_status,
+                    persisted_error_code,
+                    persisted_error_message,
+                    json.dumps(metadata, ensure_ascii=False),
+                    sample_id,
+                ),
             )
 
     def create_or_get_processing_job(self, recipe_id: str) -> tuple[dict[str, Any], bool]:

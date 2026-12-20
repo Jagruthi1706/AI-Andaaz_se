@@ -14,6 +14,7 @@ from typing import Iterator
 from uuid import uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError, NoCredentialsError, ProfileNotFound
+from PIL import Image, UnidentifiedImageError
 
 from app.core.config import Settings, get_settings
 from app.services.media import MediaProcessingService, MediaValidationError, get_media_service
@@ -21,11 +22,19 @@ from app.services.s3 import get_s3_service
 
 
 class VisualMediaError(ValueError):
-    def __init__(self, code: str, message: str, status_code: int = 422) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        status_code: int = 422,
+        *,
+        diagnostics: tuple[str, ...] = (),
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.diagnostics = diagnostics
 
 
 @dataclass(frozen=True)
@@ -205,20 +214,34 @@ class VideoFrameExtractionService:
     def _extract_frames(self, video: Path, temp_dir: Path) -> tuple[list[VideoFrame], list[str]]:
         warnings: list[str] = []
         candidates: list[VideoFrame] = []
+        diagnostics: list[str] = []
         extraction_specs = [
             ("periodic", f"fps=1/{self.settings.visual_frame_interval_seconds}"),
             ("scene_change", f"select='gt(scene\\,{self.settings.visual_scene_threshold})'"),
             ("key_frame", "select='eq(pict_type\\,I)'"),
+            (
+                "fallback_periodic",
+                f"fps=1/{self.settings.visual_frame_interval_seconds},showinfo",
+            ),
         ]
+        frame_cap = self.settings.visual_max_frames_per_video
         for method, selection_filter in extraction_specs:
+            if method == "fallback_periodic" and candidates:
+                break
             prefix = temp_dir / f"{method}-{uuid4().hex}-%05d.jpg"
-            filter_graph = (
-                f"{selection_filter},mpdecimate,showinfo,scale={self.settings.visual_frame_max_dimension}:"
+            scale_filter = (
+                f"scale={self.settings.visual_frame_max_dimension}:"
                 f"{self.settings.visual_frame_max_dimension}:force_original_aspect_ratio=decrease"
             )
+            filter_graph = (
+                f"{selection_filter},{scale_filter}"
+                if method == "fallback_periodic"
+                else f"{selection_filter},mpdecimate,showinfo,{scale_filter}"
+            )
             command = [
-                self.settings.ffmpeg_binary, "-nostdin", "-hide_banner", "-loglevel", "info", "-i", str(video),
-                "-vf", filter_graph, "-frames:v", str(self.settings.visual_max_frames_per_video),
+                self.settings.ffmpeg_binary, "-nostdin", "-hide_banner", "-loglevel", "info",
+                "-i", str(video), "-map", "0:v:0", "-an", "-sn", "-dn",
+                "-vf", filter_graph, "-frames:v", str(frame_cap),
                 "-vsync", "vfr", "-q:v", "4", "-y", str(prefix),
             ]
             try:
@@ -227,15 +250,34 @@ class VideoFrameExtractionService:
                     shell=False, check=False,
                 )
             except FileNotFoundError:
-                raise VisualMediaError("media_tools_unavailable", "FFmpeg must be available on PATH", 503) from None
+                raise VisualMediaError(
+                    "media_tools_unavailable", "FFmpeg must be available on PATH", 503,
+                    diagnostics=(f"{method}:executable_not_found",),
+                ) from None
             except subprocess.TimeoutExpired:
+                diagnostics.append(f"{method}:timeout")
                 warnings.append(f"{method}_extraction_timeout")
                 continue
             paths = sorted(temp_dir.glob(prefix.name.replace("%05d", "*")))
             timestamps = [float(value) for value in re.findall(r"pts_time:([0-9]+(?:\.[0-9]+)?)", result.stderr or "")]
+            readable_paths: list[Path] = []
+            for path in paths:
+                try:
+                    with Image.open(path) as image:
+                        image.verify()
+                    if path.stat().st_size > 0:
+                        readable_paths.append(path)
+                    else:
+                        path.unlink(missing_ok=True)
+                except (OSError, ValueError, UnidentifiedImageError):
+                    path.unlink(missing_ok=True)
             if result.returncode != 0:
                 warnings.append(f"{method}_partial_or_failed")
-            for index, path in enumerate(paths):
+            if result.returncode != 0 or not readable_paths:
+                status = f"exit_{result.returncode}" if result.returncode else "no_readable_output"
+                detail = _safe_ffmpeg_detail(result.stderr or "")
+                diagnostics.append(f"{method}:{status}" + (f":{detail}" if detail else ""))
+            for index, path in enumerate(readable_paths):
                 timestamp = timestamps[index] if index < len(timestamps) else None
                 if timestamp is None:
                     warnings.append("frame_timestamp_unavailable")
@@ -270,8 +312,30 @@ class VideoFrameExtractionService:
                     frame.path.unlink(missing_ok=True)
             deduplicated = keep
         if not deduplicated:
-            raise VisualMediaError("no_video_frames", "No readable video frames could be extracted")
+            raise VisualMediaError(
+                "no_video_frames",
+                "No readable video frames could be extracted by periodic, scene-change, or keyframe passes.",
+                diagnostics=tuple(diagnostics),
+            )
         return deduplicated, list(dict.fromkeys(warnings))
+
+
+def _safe_ffmpeg_detail(stderr: str) -> str:
+    """Return a short FFmpeg error hint without retaining local paths."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    relevant = [
+        line for line in lines
+        if any(token in line.casefold() for token in (
+            "error", "invalid", "failed", "could not", "cannot", "no such", "unknown",
+        ))
+    ]
+    if not relevant:
+        return ""
+    value = relevant[-1]
+    value = re.sub(r"(?i)[a-z]:\\[^\s\"']+", "<local-path>", value)
+    value = re.sub(r"(?<![\w:])/(?:[^\s\"']+)", "<local-path>", value)
+    value = re.sub(r"\s+", " ", value).strip()
+    return value[:200]
 
 
 def _image_suffix(content_type: str) -> str:

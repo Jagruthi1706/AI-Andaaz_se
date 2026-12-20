@@ -177,6 +177,9 @@ class RecipeProcessingWorker:
             except Exception as exc:
                 code = getattr(exc, "code", None)
                 warnings.append(code if isinstance(code, str) else "recipe_ai_pipeline_failed")
+                warnings.extend(_provider_metadata_warnings(
+                    getattr(exc, "provider_metadata", {})
+                ))
             else:
                 try:
                     generated = adapt_recipe_ai_result(
@@ -232,6 +235,7 @@ class RecipeProcessingWorker:
         if transcription["status"] == "completed":
             self.recipe_repository.update_asset(
                 asset["sample_id"], integrity_status="verified", processing_status="completed",
+                error_code=None, error_message=None,
                 processing_metadata={"transcription_job_id": job_id, "transcription_recipe_job_id": recipe_job_id},
             )
             return False, False
@@ -262,6 +266,8 @@ class RecipeProcessingWorker:
                 with self.video_service_factory().prepare_video(asset["object_key"]) as video:
                     video_info = {
                         "video_inspected": True,
+                        "video_preparation_status": "completed",
+                        "frame_extraction_status": "completed",
                         "duration_seconds": video.duration_seconds,
                         "width": video.width,
                         "height": video.height,
@@ -323,6 +329,8 @@ class RecipeProcessingWorker:
                 self.recipe_repository.update_asset(
                     asset["sample_id"], integrity_status="verified",
                     processing_metadata=video_info,
+                    error_code=None,
+                    error_message=None,
                 )
                 metadata.update(video_info)
             except VisualMediaError as exc:
@@ -332,8 +340,12 @@ class RecipeProcessingWorker:
                     asset["sample_id"], integrity_status="failed", processing_status="partial",
                     error_code=exc.code, error_message=exc.message,
                     processing_metadata={
-                        "video_inspected": True, "visual_status": "failed",
+                        "video_inspected": True,
+                        "video_preparation_status": "failed",
+                        "frame_extraction_status": "failed" if exc.code == "no_video_frames" else "not_attempted",
+                        "visual_status": "not_attempted",
                         "visual_warnings": [exc.code], "recognition_status": "not_attempted",
+                        "frame_extraction_diagnostics": list(exc.diagnostics),
                     },
                 )
                 # Preserve the independent audio path even when frame inspection fails.
@@ -346,7 +358,9 @@ class RecipeProcessingWorker:
                     error_code="video_visual_processing_failed",
                     error_message="Video visual processing failed",
                     processing_metadata={
-                        "video_inspected": True, "visual_status": "failed",
+                        "video_inspected": True, "video_preparation_status": "failed",
+                        "frame_extraction_status": "not_attempted",
+                        "visual_status": "not_attempted",
                         "visual_warnings": ["video_visual_processing_failed"],
                         "recognition_status": "not_attempted",
                     },
@@ -463,6 +477,8 @@ class RecipeProcessingWorker:
                 self.recipe_repository.update_asset(
                     asset["sample_id"], integrity_status="verified",
                     processing_status="partial" if recognition_failed else "completed",
+                    error_code=("visual_ingredient_recognition_failed" if recognition_failed else None),
+                    error_message=("Visual ingredient recognition failed" if recognition_failed else None),
                     processing_metadata={
                         "image_validated": True,
                         "width": image.width,
@@ -570,3 +586,16 @@ def _transcription_dict(job) -> dict:
         "error_message": job.error_message,
         "transcript": job.transcript,
     }
+
+
+def _provider_metadata_warnings(metadata) -> list[str]:
+    if not isinstance(metadata, dict):
+        return []
+    return [
+        f"groq_{key}:{value}"
+        for key, value in sorted(metadata.items())
+        if isinstance(key, str)
+        and isinstance(value, str)
+        and len(key) <= 48
+        and len(value) <= 48
+    ]

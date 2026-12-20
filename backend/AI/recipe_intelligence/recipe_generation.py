@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from pydantic import ValidationError
 
-from .qwen_client import QwenClient
+from .qwen_client import QwenClient, QwenRateLimitError
 from .schemas import (
     CookingStep,
     Ingredient,
@@ -49,6 +49,17 @@ Set unknown values to null or empty arrays. Do not include markdown or explanati
 
 class RecipeGenerationError(ValueError):
     """Raised when generated recipe content is malformed or not evidence-grounded."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "recipe_generation_failed",
+        provider_metadata: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.provider_metadata = provider_metadata or {}
 
 
 def generate_recipe_from_evidence(
@@ -92,6 +103,12 @@ def generate_recipe_from_evidence(
             temperature=0.1,
             max_tokens=4096,
         )
+    except QwenRateLimitError as exc:
+        raise RecipeGenerationError(
+            "Recipe generation was rate limited by Groq.",
+            code=exc.code,
+            provider_metadata=exc.provider_metadata,
+        ) from None
     except Exception as exc:
         raise RecipeGenerationError("Qwen recipe generation request failed.") from None
 

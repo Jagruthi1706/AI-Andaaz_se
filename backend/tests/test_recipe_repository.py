@@ -42,6 +42,37 @@ def test_duplicate_object_registration_is_rejected(tmp_path):
         repository.register_asset(recipe["recipe_id"], **values)
 
 
+def test_asset_update_preserves_error_unless_explicitly_replaced_or_cleared(tmp_path):
+    repository = RecipeRepository(tmp_path / "recipes.sqlite3")
+    recipe = repository.create_recipe()
+    asset = repository.register_asset(
+        recipe["recipe_id"], media_type="video", original_filename="cook.mp4",
+        content_type="video/mp4", object_key="uploads/cook.mp4", size_bytes=42,
+    )
+
+    repository.update_asset(
+        asset["sample_id"], integrity_status="failed", processing_status="partial",
+        error_code="no_video_frames", error_message="Frame extraction failed",
+    )
+    repository.update_asset(
+        asset["sample_id"], integrity_status="verified", processing_status="completed",
+        processing_metadata={"audio_processed": True},
+    )
+    preserved = repository.get_asset(asset["sample_id"])
+    assert preserved["error_code"] == "no_video_frames"
+    assert preserved["error_message"] == "Frame extraction failed"
+
+    repository.update_asset(asset["sample_id"], error_code="audio_failed", error_message="Audio failed")
+    replaced = repository.get_asset(asset["sample_id"])
+    assert replaced["error_code"] == "audio_failed"
+    assert replaced["error_message"] == "Audio failed"
+
+    repository.update_asset(asset["sample_id"], error_code=None, error_message=None)
+    cleared = repository.get_asset(asset["sample_id"])
+    assert cleared["error_code"] is None
+    assert cleared["error_message"] is None
+
+
 def test_processing_jobs_are_deduplicated_claimed_and_persist_result(tmp_path):
     repository = RecipeRepository(tmp_path / "recipes.sqlite3")
     recipe = repository.create_recipe("Dal")

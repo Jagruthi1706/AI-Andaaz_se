@@ -118,3 +118,23 @@ def test_groq_errors_are_translated_without_exposing_error_text(error_name, expe
     with pytest.raises(expected) as raised:
         client.generate_text("sys", "usr")
     assert "secret API key" not in str(raised.value)
+
+
+def test_rate_limit_error_keeps_only_sanitized_retry_metadata():
+    error_type = type("RateLimitError", (Exception,), {})
+    error = error_type("api key must not leak")
+    error.response = SimpleNamespace(headers={
+        "retry-after": "12",
+        "x-ratelimit-reset-tokens": "1m",
+        "authorization": "Bearer private-secret",
+    })
+    error.body = {"error": {"code": "rate_limit_exceeded", "message": "private request text"}}
+    client, _ = _client_with(error=error)
+    with pytest.raises(QwenRateLimitError) as raised:
+        client.generate_text("sys", "usr")
+    assert raised.value.provider_metadata == {
+        "retry-after": "12",
+        "x-ratelimit-reset-tokens": "1m",
+        "provider_code": "rate_limit_exceeded",
+    }
+    assert "private" not in str(raised.value)

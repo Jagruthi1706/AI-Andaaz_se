@@ -64,10 +64,17 @@ except ModuleNotFoundError:
 class RecipeAIPipelineError(ValueError):
     """A safe, structured pipeline failure."""
 
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        provider_metadata: Mapping[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.provider_metadata = dict(provider_metadata or {})
 
 
 @dataclass(frozen=True)
@@ -253,12 +260,25 @@ class RecipeAIPipeline:
                     raise SensoryIntelligenceError(
                         "Sensory extraction returned an invalid result."
                     )
-            except (SensoryIntelligenceError, Exception) as exc:
-                raise _stage_error(
-                    "sensory_extraction_failed",
-                    "Sensory knowledge extraction failed.",
-                    exc,
-                ) from None
+            except Exception as exc:
+                sensory = SensoryKnowledgeResult(
+                    sensory_cues=[],
+                    traditional_cooking_tips=[],
+                    uncertainties=[Uncertainty(
+                        description=(
+                            "Sensory cues and family cooking tips could not be assessed; "
+                            "please confirm them from the recording."
+                        ),
+                        affected_field="sensory_knowledge",
+                    )],
+                )
+                warnings.append("sensory_extraction_failed")
+                error_code = getattr(exc, "code", None)
+                if isinstance(error_code, str) and error_code != "sensory_extraction_failed":
+                    warnings.append(error_code)
+                warnings.extend(_provider_metadata_warnings(
+                    getattr(exc, "provider_metadata", {})
+                ))
         else:
             sensory = SensoryKnowledgeResult([], [], [])
 
@@ -1050,7 +1070,27 @@ def _normalize_claim_text(value: str) -> str:
 def _stage_error(code: str, message: str, exc: Exception) -> RecipeAIPipelineError:
     if isinstance(exc, RecipeAIPipelineError):
         return exc
+    provider_code = getattr(exc, "code", None)
+    if provider_code == "qwen_rate_limited":
+        return RecipeAIPipelineError(
+            "qwen_rate_limited",
+            "Groq rate limited the AI request. Wait for the provider reset before retrying.",
+            provider_metadata=getattr(exc, "provider_metadata", {}),
+        )
     return RecipeAIPipelineError(code, message)
+
+
+def _provider_metadata_warnings(metadata: Any) -> list[str]:
+    if not isinstance(metadata, Mapping):
+        return []
+    return [
+        f"groq_{key}:{value}"
+        for key, value in sorted(metadata.items())
+        if isinstance(key, str)
+        and isinstance(value, str)
+        and len(key) <= 48
+        and len(value) <= 48
+    ]
 
 
 def _tuple(values: Iterable[Any] | Any) -> tuple[Any, ...]:

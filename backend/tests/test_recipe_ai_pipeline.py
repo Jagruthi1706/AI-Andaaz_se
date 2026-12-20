@@ -367,21 +367,114 @@ def test_visual_ingredient_absence_returns_visual_only_warning():
 
 
 def test_sensory_extraction_failure_is_structured():
+    calls = {}
     def fail(*args, **kwargs):
-        raise SensoryIntelligenceError("bad sensory output")
+        raise SensoryIntelligenceError(
+            "Qwen sensory knowledge request was rate limited.",
+            code="qwen_rate_limited",
+            provider_metadata={"retry-after": "30"},
+        )
 
     pipeline_input = RecipeAIPipelineInput(
         transcript_segments=({"segment_id": "SEG1", "text": "Rice"},),
         segment_ids=frozenset({"SEG1"}),
     )
+    recording = RecordingFunctions(calls)
     pipeline = RecipeAIPipeline(
         extract_ingredients_fn=lambda *args, **kwargs: [],
         reconcile_ingredients_fn=reconcile_ingredients,
         extract_sensory_fn=fail,
+        generate_recipe_fn=recording.generate,
     )
-    with pytest.raises(RecipeAIPipelineError) as exc:
-        pipeline.run(pipeline_input)
-    assert exc.value.code == "sensory_extraction_failed"
+    output = pipeline.run(pipeline_input)
+    assert "generate" in calls
+    assert "sensory_extraction_failed" in output.warnings
+    assert "qwen_rate_limited" in output.warnings
+    assert "groq_retry-after:30" in output.warnings
+    assert output.sensory_knowledge.sensory_cues == []
+    assert any("confirm them from the recording" in item.description for item in output.recipe.uncertainties)
+
+
+def test_sensory_rate_limit_still_adapts_a_grounded_generated_recipe():
+    from app.services.recipe_ai_result_adapter import adapt_recipe_ai_result
+
+    segment_id = "SEG1"
+    ingredient = _ingredient("Rice", segment_ids=[segment_id])
+    step = CookingStep(
+        step_number=1,
+        instruction_english="Add rice.",
+        original_spoken_words="Add rice.",
+        ingredients_involved=["Rice"],
+        evidence=EvidenceReference(segment_ids=[segment_id]),
+        confidence=Confidence.MEDIUM,
+        source_type=SourceType.EXPLICIT,
+    )
+    generate_calls = []
+
+    def generate(_transcript, _segments, ingredients, observations, *, qwen_client=None):
+        generate_calls.append(1)
+        return _recipe(ingredient=ingredients[0], steps=[step], visual_observations=observations)
+
+    output = RecipeAIPipeline(
+        extract_ingredients_fn=lambda *_args, **_kwargs: [ingredient],
+        reconcile_ingredients_fn=reconcile_ingredients,
+        extract_sensory_fn=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            SensoryIntelligenceError(
+                "Qwen sensory request was rate limited.", code="qwen_rate_limited",
+                provider_metadata={"retry-after": "12"},
+            )
+        ),
+        generate_recipe_fn=generate,
+    ).run(RecipeAIPipelineInput(
+        transcript_segments=({"segment_id": segment_id, "text": "Add rice."},),
+        segment_ids=frozenset({segment_id}),
+    ))
+    adapted = adapt_recipe_ai_result(
+        output,
+        recipe_id="worker-recipe-id",
+        evidence=[{
+            "evidence_id": segment_id,
+            "evidence_type": "transcript_segment",
+            "sample_id": "audio",
+            "text": "Add rice.",
+        }],
+    )
+    assert generate_calls == [1]
+    assert adapted.recipe_id == "worker-recipe-id"
+    assert adapted.ingredients[0].name == "Rice"
+    assert adapted.steps[0].original_language_text == "Add rice."
+    assert "sensory_extraction_failed" in adapted.warnings
+    assert "qwen_rate_limited" in adapted.warnings
+    assert any("confirm them from the recording" in item for item in adapted.uncertainties)
+
+
+def test_recipe_generation_rate_limit_is_structured_and_not_retried():
+    from AI.recipe_intelligence.qwen_client import QwenRateLimitError
+
+    calls = []
+
+    class LimitedClient:
+        def generate_text(self, *args, **kwargs):
+            calls.append(1)
+            raise QwenRateLimitError(
+                "Groq rate limit exceeded.",
+                provider_metadata={"retry-after": "45", "x-ratelimit-reset-tokens": "1m"},
+            )
+
+    with pytest.raises(RecipeAIPipelineError) as raised:
+        RecipeAIPipeline(
+            extract_ingredients_fn=lambda *_args, **_kwargs: [],
+            reconcile_ingredients_fn=reconcile_ingredients,
+            extract_sensory_fn=lambda *_args, **_kwargs: SensoryKnowledgeResult([], [], []),
+        ).run(RecipeAIPipelineInput(
+            transcript_segments=({"segment_id": "SEG1", "text": "Cook slowly."},),
+            segment_ids=frozenset({"SEG1"}),
+        ), qwen_client=LimitedClient())
+    assert calls == [1]
+    assert raised.value.code == "qwen_rate_limited"
+    assert raised.value.provider_metadata == {
+        "retry-after": "45", "x-ratelimit-reset-tokens": "1m"
+    }
 
 
 def test_recipe_generation_failure_is_structured():

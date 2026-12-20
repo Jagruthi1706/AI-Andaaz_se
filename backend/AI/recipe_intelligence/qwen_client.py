@@ -26,6 +26,13 @@ class QwenAuthenticationError(QwenClientError):
 class QwenRateLimitError(QwenClientError):
     """Raised when the Groq API rate limit is reached."""
 
+    code = "qwen_rate_limited"
+
+    def __init__(self, message: str, *, provider_metadata: dict[str, str] | None = None) -> None:
+        super().__init__(message)
+        self.provider_metadata = provider_metadata or {}
+        self.retry_after = self.provider_metadata.get("retry-after")
+
 
 class QwenAPIError(QwenClientError):
     """Raised when the Groq API request fails."""
@@ -172,7 +179,8 @@ class QwenClient:
             ) from error
         if error_type == "RateLimitError":
             raise QwenRateLimitError(
-                "Groq rate limit exceeded. Try again after the limit resets."
+                "Groq rate limit exceeded. Try again after the provider retry guidance.",
+                provider_metadata=_safe_rate_limit_metadata(error),
             ) from error
         if error_type in {"APIConnectionError", "APITimeoutError"}:
             raise QwenAPIError("Could not connect to the Groq API.") from error
@@ -181,6 +189,43 @@ class QwenClient:
         ):
             raise QwenAPIError("Groq API request failed.") from error
         raise QwenAPIError("Unexpected error while requesting Qwen text.") from error
+
+
+def _safe_rate_limit_metadata(error: Exception) -> dict[str, str]:
+    """Keep only short, allowlisted rate-limit headers and provider identifiers."""
+    allowed_headers = {
+        "retry-after",
+        "x-ratelimit-limit-requests",
+        "x-ratelimit-remaining-requests",
+        "x-ratelimit-reset-requests",
+        "x-ratelimit-limit-tokens",
+        "x-ratelimit-remaining-tokens",
+        "x-ratelimit-reset-tokens",
+    }
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None)
+    metadata: dict[str, str] = {}
+    if headers is not None:
+        try:
+            pairs = headers.items()
+        except AttributeError:
+            pairs = ()
+        for key, value in pairs:
+            normalized_key = str(key).casefold()
+            normalized_value = str(value).strip()
+            if normalized_key in allowed_headers and normalized_value and len(normalized_value) <= 48:
+                if all(char.isalnum() or char in " .,:+-/" for char in normalized_value):
+                    metadata[normalized_key] = normalized_value
+
+    body = getattr(error, "body", None)
+    provider_error = body.get("error", body) if isinstance(body, dict) else None
+    if isinstance(provider_error, dict):
+        for key in ("code", "type"):
+            value = provider_error.get(key)
+            if isinstance(value, str) and value and len(value) <= 80:
+                if all(char.isalnum() or char in "_.-" for char in value):
+                    metadata[f"provider_{key}"] = value
+    return metadata
 
 
 __all__ = [
@@ -192,4 +237,5 @@ __all__ = [
     "QwenClient",
     "QwenClientError",
     "QwenRateLimitError",
+    "_safe_rate_limit_metadata",
 ]
