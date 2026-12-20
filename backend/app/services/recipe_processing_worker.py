@@ -23,6 +23,37 @@ from app.services.visual_media import ImageProcessingService, VideoFrameExtracti
 
 logger = logging.getLogger(__name__)
 
+_PIPELINE_DIAGNOSTIC_CODES = frozenset({
+    "empty_evidence",
+    "transcript_ingredient_extraction_failed",
+    "ingredient_reconciliation_failed",
+    "recipe_generation_failed",
+    "qwen_rate_limited",
+    "final_evidence_validation_failed",
+    "recipe_ai_result_adapter_failed",
+    "invalid_segment_evidence",
+    "invalid_segment_id",
+    "duplicate_segment_id",
+    "invalid_full_transcript",
+    "invalid_visual_observation",
+    "invalid_visual_ingredient",
+    "invalid_transcript_ingredients",
+    "invalid_reconciled_ingredients",
+    "invalid_segment_id_set",
+    "invalid_frame_id",
+    "invalid_frame_id_set",
+    "missing_ingredient_evidence",
+    "unsupported_spoken_claim",
+    "unsupported_ingredient_claim",
+    "unsupported_cooking_tip",
+    "unsupported_sensory_claim",
+    "unsupported_duration_claim",
+    "unsupported_heat_claim",
+    "recipe_generation_skipped_no_evidence",
+    "recipe_ai_pipeline_failed",
+})
+_SAFE_PIPELINE_FALLBACK_CODE = "recipe_ai_pipeline_failed"
+
 
 class RecipeProcessingWorker:
     """One recipe job at a time; audio transcription remains on its existing worker."""
@@ -159,8 +190,18 @@ class RecipeProcessingWorker:
             return
 
         generated = None
+        pipeline_diagnostics = {
+            "stage": "not_started",
+            "recipe_generation_attempted": False,
+            "recipe_generation_status": "not_attempted",
+            "sensory_extraction_status": "not_reached",
+            "error_code": None,
+            "error_message": None,
+        }
         if aggregate["evidence"]:
+            stage = "evidence_adaptation"
             try:
+                pipeline_diagnostics["stage"] = "evidence_adaptation"
                 canonical = adapt_recipe_evidence(aggregate)
                 pipeline_input = RecipeAIPipelineInput(
                     transcript_segments=canonical.transcript_segments,
@@ -171,16 +212,42 @@ class RecipeProcessingWorker:
                     frame_ids=canonical.frame_ids,
                     transcript_text=canonical.transcript_text,
                 )
-                pipeline_output = self.recipe_ai_pipeline_factory().run(
-                    pipeline_input, qwen_client=self._get_qwen_client()
-                )
+                stage = "pipeline_setup"
+                pipeline = self.recipe_ai_pipeline_factory()
+                qwen_client = self._get_qwen_client()
+                stage = "pipeline_execution"
+                pipeline_output = pipeline.run(pipeline_input, qwen_client=qwen_client)
             except Exception as exc:
-                code = getattr(exc, "code", None)
-                warnings.append(code if isinstance(code, str) else "recipe_ai_pipeline_failed")
-                warnings.extend(_provider_metadata_warnings(
-                    getattr(exc, "provider_metadata", {})
-                ))
+                code = _sanitize_pipeline_diagnostic_code(getattr(exc, "code", None))
+                explicit_stage = getattr(exc, "stage", None)
+                stage = explicit_stage if isinstance(explicit_stage, str) else stage
+                generation_attempted = stage in {
+                    "recipe_generation_failed", "final_evidence_validation_failed"
+                }
+                pipeline_diagnostics.update({
+                    "stage": stage,
+                    "recipe_generation_attempted": generation_attempted,
+                    "recipe_generation_status": "failed" if stage == "recipe_generation_failed" else (
+                        "succeeded" if generation_attempted else "not_attempted"
+                    ),
+                    "error_code": code,
+                    "error_message": _safe_pipeline_error_message(code),
+                    "sensory_extraction_status": "failed" if "sensory_extraction_failed" in warnings else "unknown",
+                })
+                warnings.append(code)
+                if code == "qwen_rate_limited":
+                    warnings.extend(_provider_metadata_warnings(
+                        getattr(exc, "provider_metadata", {})
+                    ))
             else:
+                pipeline_diagnostics.update({
+                    "stage": getattr(pipeline_output, "stage", "final_evidence_validation"),
+                    "recipe_generation_attempted": True,
+                    "recipe_generation_status": "succeeded",
+                    "sensory_extraction_status": (
+                        "failed" if "sensory_extraction_failed" in getattr(pipeline_output, "warnings", ()) else "completed"
+                    ),
+                })
                 try:
                     generated = adapt_recipe_ai_result(
                         pipeline_output,
@@ -190,10 +257,24 @@ class RecipeProcessingWorker:
                         languages_detected=aggregate["languages_detected"],
                     ).model_dump(mode="json")
                 except Exception as exc:
-                    code = getattr(exc, "code", None)
-                    warnings.append(code if isinstance(code, str) else "recipe_ai_result_adapter_failed")
+                    code = _sanitize_pipeline_diagnostic_code(
+                        getattr(exc, "code", "recipe_ai_result_adapter_failed")
+                    )
+                    pipeline_diagnostics.update({
+                        "stage": "result_adapter",
+                        "recipe_generation_attempted": True,
+                        "recipe_generation_status": "succeeded",
+                        "error_code": code,
+                        "error_message": _safe_pipeline_error_message(code),
+                    })
+                    warnings.append(code)
         else:
             warnings.append("recipe_generation_skipped_no_evidence")
+            pipeline_diagnostics.update({
+                "stage": "evidence_check",
+                "error_code": "recipe_generation_skipped_no_evidence",
+                "error_message": "Recipe generation was skipped because no usable evidence was available.",
+            })
 
         if not aggregate["successful_modalities"] and media_failures >= len(assets):
             status = "failed"
@@ -210,6 +291,7 @@ class RecipeProcessingWorker:
             "source_media": aggregate["source_media"],
             "warnings": list(dict.fromkeys(warnings)),
             "successful_modalities": aggregate["successful_modalities"],
+            "pipeline_diagnostics": pipeline_diagnostics,
         }
         self.recipe_repository.update_processing_job(
             job_id,
@@ -599,3 +681,24 @@ def _provider_metadata_warnings(metadata) -> list[str]:
         and len(key) <= 48
         and len(value) <= 48
     ]
+
+
+def _safe_pipeline_error_message(code: str) -> str:
+    """Return fixed, non-sensitive text for persisted pipeline diagnostics."""
+    messages = {
+        "transcript_ingredient_extraction_failed": "Transcript ingredient extraction failed.",
+        "ingredient_reconciliation_failed": "Ingredient reconciliation failed.",
+        "recipe_generation_failed": "Recipe generation failed.",
+        "qwen_rate_limited": "Recipe generation was rate limited by the provider.",
+        "final_evidence_validation_failed": "Final recipe evidence validation failed.",
+        "recipe_ai_result_adapter_failed": "Generated recipe could not be mapped to the application schema.",
+        "recipe_generation_skipped_no_evidence": "Recipe generation was skipped because no usable evidence was available.",
+        "empty_evidence": "The pipeline received no usable evidence.",
+    }
+    return messages.get(code, "Recipe processing failed at a pipeline stage.")
+
+
+def _sanitize_pipeline_diagnostic_code(value: object) -> str:
+    if isinstance(value, str) and value in _PIPELINE_DIAGNOSTIC_CODES:
+        return value
+    return _SAFE_PIPELINE_FALLBACK_CODE

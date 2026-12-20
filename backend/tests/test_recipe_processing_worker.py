@@ -157,6 +157,30 @@ def register(recipe_repository, recipe_id, media_type, key, content_type):
     )
 
 
+def _ready_audio_worker(tmp_path, *, pipeline_factory=None):
+    repository = RecipeRepository(tmp_path / "worker-diagnostics.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "worker-diagnostics.sqlite3")
+    recipe = repository.create_recipe("Worker diagnostics")
+    asset = register(repository, recipe["recipe_id"], "audio", "uploads/diagnostics.wav", "audio/wav")
+    transcription, _ = transcriptions.create_or_get_active(asset["object_key"])
+    transcriptions.transition(transcription.transcription_id, "processing")
+    transcriptions.transition(transcription.transcription_id, "completed", transcript={
+        "text": "konchem uppu", "source_language": "te", "detected_languages": ["te"],
+        "segments": [{"start_seconds": 0.5, "end_seconds": 1.0, "text": "konchem uppu"}],
+    })
+    repository.update_asset(
+        asset["sample_id"], processing_metadata={"transcription_job_id": transcription.transcription_id},
+    )
+    job, _ = repository.create_or_get_processing_job(recipe["recipe_id"])
+    worker = build_worker(
+        tmp_path,
+        repository,
+        transcriptions,
+        recipe_ai_pipeline_factory=pipeline_factory or fake_pipeline_factory,
+    )
+    return worker, repository, recipe["recipe_id"], job["job_id"]
+
+
 def test_audio_recipe_reuses_existing_transcription_worker_and_persists_evidence(tmp_path):
     recipe_repository = RecipeRepository(tmp_path / "jobs.sqlite3")
     transcription_repository = TranscriptionJobRepository(tmp_path / "jobs.sqlite3")
@@ -187,6 +211,112 @@ def test_audio_recipe_reuses_existing_transcription_worker_and_persists_evidence
     assert saved["evidence"][0]["timestamp_seconds"] == 1.5
     assert saved["generated_recipe"]["ingredients"][0]["quantity"] is None
     assert saved["media_assets"][0]["sample_id"] == asset["sample_id"]
+
+
+def test_result_adapter_failure_is_persisted_as_sanitized_pipeline_diagnostic(tmp_path, monkeypatch):
+    worker, repository, recipe_id, job_id = _ready_audio_worker(tmp_path)
+    monkeypatch.setattr(
+        worker_module, "adapt_recipe_ai_result",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("secret transcript and provider payload")),
+    )
+    assert worker.process_next_pending()
+    saved = repository.get_recipe(recipe_id)
+    job = repository.get_processing_job(job_id)
+    assert saved["generated_recipe"] is None
+    result = job["result"]
+    diagnostics = result["pipeline_diagnostics"]
+    assert diagnostics["stage"] == "result_adapter"
+    assert diagnostics["recipe_generation_attempted"] is True
+    assert diagnostics["recipe_generation_status"] == "succeeded"
+    assert diagnostics["error_code"] == "recipe_ai_result_adapter_failed"
+    assert "secret" not in diagnostics["error_message"]
+
+
+def test_generation_failure_persists_attempted_failed_diagnostics(tmp_path):
+    from AI.recipe_intelligence.recipe_generation import RecipeGenerationError
+
+    def pipeline_factory():
+        return RecipeAIPipeline(
+            extract_ingredients_fn=lambda *_args, **_kwargs: [],
+            extract_sensory_fn=lambda *_args, **_kwargs: SensoryKnowledgeResult([], [], []),
+            generate_recipe_fn=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                RecipeGenerationError("private generation response")
+            ),
+        )
+
+    worker, repository, recipe_id, job_id = _ready_audio_worker(tmp_path, pipeline_factory=pipeline_factory)
+    assert worker.process_next_pending()
+    result = repository.get_processing_job(job_id)["result"]
+    diagnostics = result["pipeline_diagnostics"]
+    assert repository.get_recipe(recipe_id)["generated_recipe"] is None
+    assert diagnostics["stage"] == "recipe_generation_failed"
+    assert diagnostics["recipe_generation_attempted"] is True
+    assert diagnostics["recipe_generation_status"] == "failed"
+    assert diagnostics["error_code"] == "recipe_generation_failed"
+
+
+def test_final_validation_failure_persists_generation_success(tmp_path):
+    def pipeline_factory():
+        return RecipeAIPipeline(
+            extract_ingredients_fn=lambda *_args, **_kwargs: [],
+            extract_sensory_fn=lambda *_args, **_kwargs: SensoryKnowledgeResult([], [], []),
+            generate_recipe_fn=lambda *_args, **_kwargs: RecipeResult(
+                recipe_id="internal", recipe_name="Test recipe", ingredients=[], visual_observations=[],
+            ),
+            validate_fn=lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("private validation detail")),
+        )
+
+    worker, repository, _recipe_id, job_id = _ready_audio_worker(tmp_path, pipeline_factory=pipeline_factory)
+    assert worker.process_next_pending()
+    diagnostics = repository.get_processing_job(job_id)["result"]["pipeline_diagnostics"]
+    assert diagnostics["stage"] == "final_evidence_validation_failed"
+    assert diagnostics["recipe_generation_attempted"] is True
+    assert diagnostics["recipe_generation_status"] == "succeeded"
+    assert diagnostics["error_code"] == "final_evidence_validation_failed"
+
+
+def test_arbitrary_exception_code_is_replaced_in_diagnostics_and_warnings(tmp_path):
+    from app.services.recipe_ai_pipeline import RecipeAIPipelineError
+
+    class BadCodePipeline:
+        def run(self, *_args, **_kwargs):
+            raise RecipeAIPipelineError(
+                "customer transcript and secret", "private error", stage="recipe_generation_failed"
+            )
+
+    worker, repository, _recipe_id, job_id = _ready_audio_worker(
+        tmp_path, pipeline_factory=BadCodePipeline
+    )
+    # Attach the untrusted attribute independently to exercise the worker boundary.
+    original_factory = worker.recipe_ai_pipeline_factory
+
+    def factory_with_bad_code():
+        pipeline = original_factory()
+        error = RecipeAIPipelineError("private message", "private message", stage="recipe_generation_failed")
+        error.code = "transcript secret https://signed.invalid/token"
+        pipeline.run = lambda *_args, **_kwargs: (_ for _ in ()).throw(error)
+        return pipeline
+
+    worker.recipe_ai_pipeline_factory = factory_with_bad_code
+    assert worker.process_next_pending()
+    result = repository.get_processing_job(job_id)["result"]
+    diagnostics = result["pipeline_diagnostics"]
+    assert diagnostics["error_code"] == "recipe_ai_pipeline_failed"
+    assert all("signed.invalid" not in warning and "transcript secret" not in warning for warning in result["warnings"])
+
+
+def test_pipeline_setup_failure_is_not_labeled_as_evidence_adaptation(tmp_path):
+    def broken_setup():
+        raise RuntimeError("private setup detail")
+
+    worker, repository, _recipe_id, job_id = _ready_audio_worker(
+        tmp_path, pipeline_factory=broken_setup
+    )
+    assert worker.process_next_pending()
+    diagnostics = repository.get_processing_job(job_id)["result"]["pipeline_diagnostics"]
+    assert diagnostics["stage"] == "pipeline_setup"
+    assert diagnostics["recipe_generation_attempted"] is False
+    assert diagnostics["recipe_generation_status"] == "not_attempted"
 
 
 def test_silent_video_is_processed_visually_without_transcription(tmp_path):

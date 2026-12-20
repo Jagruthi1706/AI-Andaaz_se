@@ -70,11 +70,13 @@ class RecipeAIPipelineError(ValueError):
         message: str,
         *,
         provider_metadata: Mapping[str, str] | None = None,
+        stage: str | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.provider_metadata = dict(provider_metadata or {})
+        self.stage = stage or code
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,8 @@ class RecipeAIPipelineOutput:
     segment_ids: frozenset[str]
     frame_ids: frozenset[str]
     warnings: tuple[str, ...]
+    stage: str = "final_evidence_validation"
+    recipe_generation_attempted: bool = True
 
     def model_dump(self, mode: str = "python") -> dict[str, Any]:
         """Serialize the public pipeline result without adding client or media paths."""
@@ -141,6 +145,12 @@ class RecipeAIPipelineOutput:
             "segment_ids": sorted(self.segment_ids),
             "frame_ids": sorted(self.frame_ids),
             "warnings": list(self.warnings),
+            "diagnostics": {
+                "stage": self.stage,
+                "recipe_generation_attempted": self.recipe_generation_attempted,
+                "recipe_generation_status": "succeeded",
+                "sensory_extraction_status": "failed" if "sensory_extraction_failed" in self.warnings else "completed",
+            },
         }
         return payload
 
@@ -367,6 +377,8 @@ class RecipeAIPipeline:
             segment_ids=canonical_segment_ids,
             frame_ids=canonical_frame_ids,
             warnings=tuple(dict.fromkeys(warnings)),
+            stage="final_evidence_validation",
+            recipe_generation_attempted=True,
         )
 
 
@@ -1076,8 +1088,9 @@ def _stage_error(code: str, message: str, exc: Exception) -> RecipeAIPipelineErr
             "qwen_rate_limited",
             "Groq rate limited the AI request. Wait for the provider reset before retrying.",
             provider_metadata=getattr(exc, "provider_metadata", {}),
+            stage=code,
         )
-    return RecipeAIPipelineError(code, message)
+    return RecipeAIPipelineError(code, message, stage=code)
 
 
 def _provider_metadata_warnings(metadata: Any) -> list[str]:

@@ -392,6 +392,7 @@ def test_sensory_extraction_failure_is_structured():
     assert "qwen_rate_limited" in output.warnings
     assert "groq_retry-after:30" in output.warnings
     assert output.sensory_knowledge.sensory_cues == []
+    assert output.stage == "final_evidence_validation"
     assert any("confirm them from the recording" in item.description for item in output.recipe.uncertainties)
 
 
@@ -472,6 +473,7 @@ def test_recipe_generation_rate_limit_is_structured_and_not_retried():
         ), qwen_client=LimitedClient())
     assert calls == [1]
     assert raised.value.code == "qwen_rate_limited"
+    assert raised.value.stage == "recipe_generation_failed"
     assert raised.value.provider_metadata == {
         "retry-after": "45", "x-ratelimit-reset-tokens": "1m"
     }
@@ -494,6 +496,25 @@ def test_recipe_generation_failure_is_structured():
     with pytest.raises(RecipeAIPipelineError) as exc:
         pipeline.run(pipeline_input)
     assert exc.value.code == "recipe_generation_failed"
+    assert exc.value.stage == "recipe_generation_failed"
+
+
+def test_final_evidence_validation_failure_reports_reached_stage():
+    pipeline_input = RecipeAIPipelineInput(
+        transcript_segments=({"segment_id": "SEG1", "text": "Rice"},),
+        segment_ids=frozenset({"SEG1"}),
+    )
+    pipeline = RecipeAIPipeline(
+        extract_ingredients_fn=lambda *_args, **_kwargs: [],
+        reconcile_ingredients_fn=reconcile_ingredients,
+        extract_sensory_fn=lambda *_args, **_kwargs: SensoryKnowledgeResult([], [], []),
+        generate_recipe_fn=lambda *_args, **_kwargs: _recipe(),
+        validate_fn=lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("private input")),
+    )
+    with pytest.raises(RecipeAIPipelineError) as raised:
+        pipeline.run(pipeline_input)
+    assert raised.value.code == "final_evidence_validation_failed"
+    assert raised.value.stage == "final_evidence_validation_failed"
 
 
 def test_invalid_segment_id_set_is_rejected():
