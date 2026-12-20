@@ -1,0 +1,64 @@
+{
+  "raw": {
+    "text": "Add one cup of water",
+    "source_language": "en"
+  },
+  "matching": {
+    "items": [
+      {
+        "original": "Add",
+        "start": 0,
+        "end": 3,
+        "kind": "term",
+        "canonical": "add"
+      },
+      {
+        "original": "one",
+        "start": 4,
+        "end": 7,
+        "kind": "number",
+        "canonical": "1"
+      },
+      {
+        "original": "cup",
+        "start": 8,
+        "end": 11,
+        "kind": "unit",
+        "canonical": "cup"
+      },
+      {
+        "original": "of",
+        "start": 12,
+        "end": 14,
+        "kind": "unmapped",
+        "canonical": "of"
+      },
+      {
+        "original": "water",
+        "start": 15,
+        "end": 20,
+        "kind": "ingredient",
+        "canonical": "water"
+      }
+    ],
+    "quantities": [
+      {
+        "original": "one cup",
+        "amount": "1",
+        "canonical": "1 cup",
+        "approximate": false
+      }
+    ],
+    "ingredients": [
+      "water"
+    ],
+    "ambiguous": [],
+    "unmapped": [
+      "of"
+    ]
+  },
+  "requires_review": true,
+  "review_reasons": [
+    "unmapped_tokens"
+  ]
+}

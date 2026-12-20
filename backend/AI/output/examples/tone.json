@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "metadata": {
+    "size_bytes": 39836,
+    "duration_seconds": 2.4,
+    "format": "mp4",
+    "has_audio": true,
+    "has_video": true,
+    "streams": [
+      {
+        "index": 0,
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 96,
+        "height": 64,
+        "duration": "2.400000",
+        "disposition": {
+          "attached_pic": 0
+        }
+      },
+      {
+        "index": 1,
+        "codec_name": "aac",
+        "codec_type": "audio",
+        "sample_rate": "44100",
+        "channels": 2,
+        "duration": "2.400000",
+        "disposition": {
+          "attached_pic": 0
+        }
+      }
+    ]
+  },
+  "output_dir": "AI/output/<run-id>",
+  "chunks": [
+    {
+      "file": "audio_000000.wav",
+      "start_seconds": 0.0,
+      "duration_seconds": 2.4
+    }
+  ],
+  "audio_seconds": 2.4,
+  "channels": 1,
+  "sample_rate": 16000,
+  "encoding": "pcm_s16le"
+}
