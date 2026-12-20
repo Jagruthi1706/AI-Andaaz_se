@@ -6,10 +6,16 @@ import logging
 from threading import Event, Thread
 import time
 from typing import Callable
+from types import SimpleNamespace
 
 from app.core.config import Settings, get_settings
 from app.services.evidence_aggregation import aggregate_recipe_evidence
-from app.services.recipe_generation import RecipeGenerationError, get_recipe_generator
+from AI.recipe_intelligence.qwen_client import QwenClient
+from AI.recipe_intelligence.visual_recognition import recognize_visual_ingredients
+from app.services.recipe_ai_adapter import adapt_recipe_evidence
+from app.services.recipe_ai_pipeline import RecipeAIPipeline, RecipeAIPipelineInput
+from app.services.recipe_ai_result_adapter import adapt_recipe_ai_result
+from app.services.recipe_generation import get_recipe_generator
 from app.services.recipe_repository import RecipeRepository
 from app.services.transcription_repository import TranscriptionJobRepository
 from app.services.visual_analysis import VisualAnalysisError, get_visual_analysis_provider
@@ -32,6 +38,8 @@ class RecipeProcessingWorker:
         video_service_factory: Callable | None = None,
         visual_provider_factory: Callable | None = None,
         recipe_generator_factory: Callable | None = None,
+        recipe_ai_pipeline_factory: Callable | None = None,
+        qwen_client_factory: Callable | None = None,
     ) -> None:
         if poll_interval_seconds <= 0:
             raise ValueError("Recipe worker polling interval must be positive")
@@ -43,6 +51,11 @@ class RecipeProcessingWorker:
         self.video_service_factory = video_service_factory or (lambda: VideoFrameExtractionService(self.settings))
         self.visual_provider_factory = visual_provider_factory or (lambda: get_visual_analysis_provider(self.settings))
         self.recipe_generator_factory = recipe_generator_factory or (lambda: get_recipe_generator(self.settings))
+        self.recipe_ai_pipeline_factory = recipe_ai_pipeline_factory or RecipeAIPipeline
+        self.qwen_client_factory = qwen_client_factory or (
+            lambda: QwenClient(api_key=self.settings.groq_api_key)
+        )
+        self._qwen_client = None
         self._stop_event = Event()
         self._thread: Thread | None = None
 
@@ -95,6 +108,8 @@ class RecipeProcessingWorker:
         warnings: list[str] = []
         media_failures = 0
         waiting_for_audio = False
+        visual_ingredients: list = []
+        visual_observations: list[dict] = []
         for asset in assets:
             try:
                 if asset["media_type"] == "audio":
@@ -102,12 +117,16 @@ class RecipeProcessingWorker:
                     waiting_for_audio |= pending
                     media_failures += int(failed)
                 elif asset["media_type"] == "video":
-                    pending, failed, asset_warnings = self._process_video_asset(asset, job_id, transcriptions)
+                    pending, failed, asset_warnings = self._process_video_asset(
+                        asset, job_id, transcriptions, visual_ingredients, visual_observations
+                    )
                     waiting_for_audio |= pending
                     media_failures += int(failed)
                     warnings.extend(asset_warnings)
                 else:
-                    failed, asset_warnings = self._process_image_asset(asset)
+                    failed, asset_warnings = self._process_image_asset(
+                        asset, visual_ingredients, visual_observations
+                    )
                     media_failures += int(failed)
                     warnings.extend(asset_warnings)
             except Exception:
@@ -140,23 +159,38 @@ class RecipeProcessingWorker:
             return
 
         generated = None
-        try:
-            generator = self.recipe_generator_factory()
-            if generator is None:
-                warnings.append("recipe_generation_provider_disabled")
-            elif aggregate["evidence"]:
-                generated = generator.generate(
-                    recipe_id,
-                    recipe.get("recipe_name"),
-                    aggregate["evidence"],
-                    aggregate["source_media"],
-                ).model_dump(mode="json")
+        if aggregate["evidence"]:
+            try:
+                canonical = adapt_recipe_evidence(aggregate)
+                pipeline_input = RecipeAIPipelineInput(
+                    transcript_segments=canonical.transcript_segments,
+                    full_transcripts=canonical.full_transcripts,
+                    visual_observations=canonical.visual_observations,
+                    visual_ingredients=tuple(visual_ingredients),
+                    segment_ids=canonical.segment_ids,
+                    frame_ids=canonical.frame_ids,
+                    transcript_text=canonical.transcript_text,
+                )
+                pipeline_output = self.recipe_ai_pipeline_factory().run(
+                    pipeline_input, qwen_client=self._get_qwen_client()
+                )
+            except Exception as exc:
+                code = getattr(exc, "code", None)
+                warnings.append(code if isinstance(code, str) else "recipe_ai_pipeline_failed")
             else:
-                warnings.append("recipe_generation_skipped_no_evidence")
-        except RecipeGenerationError as exc:
-            warnings.append(exc.code)
-        except Exception:
-            warnings.append("recipe_generation_failed")
+                try:
+                    generated = adapt_recipe_ai_result(
+                        pipeline_output,
+                        recipe_id=recipe_id,
+                        evidence=aggregate["evidence"],
+                        source_media=aggregate["source_media"],
+                        languages_detected=aggregate["languages_detected"],
+                    ).model_dump(mode="json")
+                except Exception as exc:
+                    code = getattr(exc, "code", None)
+                    warnings.append(code if isinstance(code, str) else "recipe_ai_result_adapter_failed")
+        else:
+            warnings.append("recipe_generation_skipped_no_evidence")
 
         if not aggregate["successful_modalities"] and media_failures >= len(assets):
             status = "failed"
@@ -209,7 +243,10 @@ class RecipeProcessingWorker:
         )
         return False, True
 
-    def _process_video_asset(self, asset: dict, recipe_job_id: str, transcriptions: dict[str, dict]):
+    def _process_video_asset(
+        self, asset: dict, recipe_job_id: str, transcriptions: dict[str, dict],
+        visual_ingredients: list | None = None, visual_observations: list[dict] | None = None,
+    ):
         metadata = asset.get("processing_metadata") or {}
         warnings: list[str] = []
         failed = False
@@ -217,6 +254,7 @@ class RecipeProcessingWorker:
         should_prepare_video = (
             not metadata.get("video_inspected")
             or metadata.get("visual_status") == "failed"
+            or metadata.get("recognition_status") == "failed"
             or (metadata.get("visual_status") == "provider_disabled" and visual_provider_enabled)
         )
         if should_prepare_video:
@@ -236,15 +274,51 @@ class RecipeProcessingWorker:
                                 "frame_id": frame.frame_id,
                                 "timestamp_seconds": frame.timestamp_seconds,
                                 "extraction_method": frame.extraction_method,
-                                "temporary_path": frame.path.name,
                             }
                             for frame in video.frames
                         ],
                     }
-                    observations, visual_status, visual_errors = self._analyze_frames(asset, video.frames)
-                    video_info.update({"visual_observations": observations, "visual_status": visual_status})
+                    observations, visual_status, frame_errors = self._analyze_frames(asset, video.frames)
+                    recognized = []
+                    recognition_errors = []
+                    recognition_successes = 0
+                    if self.settings.visual_analysis_provider != "none":
+                        for frame in video.frames:
+                            app_id = f"{asset['sample_id']}:frame:{frame.frame_id}"
+                            canonical_id = f"frame:{app_id}"
+                            try:
+                                recognized.extend(recognize_visual_ingredients([
+                                    SimpleNamespace(frame_id=canonical_id, path=frame.path)
+                                ], qwen_client=self._get_qwen_client()))
+                                recognition_successes += 1
+                            except Exception:
+                                recognition_errors.append("visual_ingredient_recognition_failed")
+                    if visual_ingredients is not None:
+                        visual_ingredients.extend(recognized)
+                    if visual_observations is not None:
+                        visual_observations.extend(observations)
+                    frame_errors.extend(recognition_errors)
+                    if recognition_errors and visual_status == "completed":
+                        visual_status = "partial"
+                    recognition_status = (
+                        "provider_disabled" if self.settings.visual_analysis_provider == "none"
+                        else "failed" if recognition_errors and not recognition_successes
+                        else "partial" if recognition_errors
+                        else "completed"
+                    )
+                    failed = failed or bool(recognition_errors) or any(
+                        error != "visual_analysis_provider_disabled" for error in frame_errors
+                    )
+                    video_info["visual_ingredients"] = [item.model_dump(mode="json") for item in recognized]
+                    video_info.update({
+                        "visual_observations": observations,
+                        "visual_status": visual_status,
+                        "visual_warnings": list(dict.fromkeys(frame_errors)),
+                        "recognition_status": recognition_status,
+                        "recognition_warnings": list(dict.fromkeys(recognition_errors)),
+                    })
                     warnings.extend(video.warnings)
-                    warnings.extend(visual_errors)
+                    warnings.extend(frame_errors)
                     has_audio = video.has_audio
                 self.recipe_repository.update_asset(
                     asset["sample_id"], integrity_status="verified",
@@ -257,7 +331,10 @@ class RecipeProcessingWorker:
                 self.recipe_repository.update_asset(
                     asset["sample_id"], integrity_status="failed", processing_status="partial",
                     error_code=exc.code, error_message=exc.message,
-                    processing_metadata={"video_inspected": True, "visual_status": "failed"},
+                    processing_metadata={
+                        "video_inspected": True, "visual_status": "failed",
+                        "visual_warnings": [exc.code], "recognition_status": "not_attempted",
+                    },
                 )
                 # Preserve the independent audio path even when frame inspection fails.
                 has_audio = True
@@ -268,11 +345,25 @@ class RecipeProcessingWorker:
                     asset["sample_id"], integrity_status="unverified", processing_status="partial",
                     error_code="video_visual_processing_failed",
                     error_message="Video visual processing failed",
-                    processing_metadata={"video_inspected": True, "visual_status": "failed"},
+                    processing_metadata={
+                        "video_inspected": True, "visual_status": "failed",
+                        "visual_warnings": ["video_visual_processing_failed"],
+                        "recognition_status": "not_attempted",
+                    },
                 )
                 has_audio = True
         else:
             has_audio = bool(metadata.get("has_audio"))
+            warnings.extend(metadata.get("visual_warnings", []))
+            warnings.extend(metadata.get("recognition_warnings", []))
+            if metadata.get("recognition_status") in {"failed", "partial"}:
+                failed = True
+            if visual_ingredients is not None:
+                from AI.recipe_intelligence.schemas import Ingredient
+                for item in metadata.get("visual_ingredients", []):
+                    visual_ingredients.append(Ingredient.model_validate(item))
+            if visual_observations is not None:
+                visual_observations.extend(metadata.get("visual_observations", []))
 
         pending = False
         if has_audio:
@@ -293,7 +384,12 @@ class RecipeProcessingWorker:
                     )
                 elif transcription["status"] == "completed":
                     self.recipe_repository.update_asset(
-                        asset["sample_id"], processing_status="completed",
+                        asset["sample_id"],
+                        processing_status=(
+                            "partial" if metadata.get("visual_status") in {"failed", "partial"}
+                            or metadata.get("recognition_status") in {"failed", "partial"}
+                            else "completed"
+                        ),
                         processing_metadata={"audio_status": "completed"},
                     )
                 else:
@@ -312,18 +408,33 @@ class RecipeProcessingWorker:
             )
         return pending, failed, warnings
 
-    def _process_image_asset(self, asset: dict) -> tuple[bool, list[str]]:
+    def _process_image_asset(
+        self, asset: dict, visual_ingredients: list | None = None,
+        visual_observations: list[dict] | None = None,
+    ) -> tuple[bool, list[str]]:
         metadata = asset.get("processing_metadata") or {}
         if metadata.get("image_validated") and (
             metadata.get("visual_status") == "completed"
+            and metadata.get("recognition_status", "completed") == "completed"
             or (metadata.get("visual_status") == "provider_disabled" and self.settings.visual_analysis_provider == "none")
         ):
-            return False, ["visual_analysis_provider_disabled"] if metadata.get("visual_status") == "provider_disabled" else []
+            if visual_ingredients is not None:
+                from AI.recipe_intelligence.schemas import Ingredient
+                for item in metadata.get("visual_ingredients", []):
+                    visual_ingredients.append(Ingredient.model_validate(item))
+            if visual_observations is not None:
+                visual_observations.extend(metadata.get("visual_observations", []))
+            cached_warnings = list(metadata.get("recognition_warnings", []))
+            if metadata.get("visual_status") == "provider_disabled":
+                cached_warnings.append("visual_analysis_provider_disabled")
+            return metadata.get("recognition_status") in {"failed", "partial"}, cached_warnings
         try:
             with self.image_service_factory().prepare_image(asset) as image:
                 provider = self.visual_provider_factory()
                 if provider is None:
                     observations, visual_status = [], "provider_disabled"
+                    recognized = []
+                    recognition_failed = False
                 else:
                     observations = provider.analyze(
                         image.path,
@@ -331,36 +442,63 @@ class RecipeProcessingWorker:
                         evidence_id=f"{asset['sample_id']}:image",
                     )
                     visual_status = "completed"
+                    try:
+                        recognized = recognize_visual_ingredients([
+                            SimpleNamespace(frame_id=f"frame:{asset['sample_id']}:image", path=image.path)
+                        ], qwen_client=self._get_qwen_client())
+                    except Exception:
+                        recognized = []
+                        recognition_failed = True
+                    else:
+                        recognition_failed = False
+                recognition_status = (
+                    "provider_disabled" if provider is None
+                    else "failed" if recognition_failed
+                    else "completed"
+                )
+                if visual_ingredients is not None:
+                    visual_ingredients.extend(recognized)
+                if visual_observations is not None:
+                    visual_observations.extend(observations)
                 self.recipe_repository.update_asset(
-                    asset["sample_id"], integrity_status="verified", processing_status="completed",
+                    asset["sample_id"], integrity_status="verified",
+                    processing_status="partial" if recognition_failed else "completed",
                     processing_metadata={
                         "image_validated": True,
                         "width": image.width,
                         "height": image.height,
                         "visual_status": visual_status,
+                        "recognition_status": recognition_status,
+                        "recognition_warnings": (
+                            ["visual_ingredient_recognition_failed"] if recognition_failed else []
+                        ),
                         "visual_observations": observations,
+                        "visual_ingredients": [item.model_dump(mode="json") for item in recognized],
                     },
                 )
-            return False, ["visual_analysis_provider_disabled"] if visual_status == "provider_disabled" else []
+            result_warnings = ["visual_analysis_provider_disabled"] if visual_status == "provider_disabled" else []
+            if recognition_failed:
+                result_warnings.append("visual_ingredient_recognition_failed")
+            return bool(result_warnings and recognition_failed), result_warnings
         except VisualMediaError as exc:
             self.recipe_repository.update_asset(
                 asset["sample_id"], integrity_status="failed", processing_status="failed",
                 error_code=exc.code, error_message=exc.message,
-                processing_metadata={"image_validated": True, "visual_status": "failed"},
+                processing_metadata={"image_validated": True, "visual_status": "failed", "recognition_status": "not_attempted"},
             )
             return True, [exc.code]
         except VisualAnalysisError as exc:
             self.recipe_repository.update_asset(
                 asset["sample_id"], integrity_status="verified", processing_status="partial",
                 error_code=exc.code, error_message=exc.message,
-                processing_metadata={"image_validated": True, "visual_status": "failed"},
+                processing_metadata={"image_validated": True, "visual_status": "failed", "recognition_status": "not_attempted"},
             )
             return True, [exc.code]
         except Exception:
             self.recipe_repository.update_asset(
                 asset["sample_id"], integrity_status="verified", processing_status="partial",
                 error_code="visual_analysis_failed", error_message="Visual analysis failed",
-                processing_metadata={"image_validated": True, "visual_status": "failed"},
+                processing_metadata={"image_validated": True, "visual_status": "failed", "recognition_status": "not_attempted"},
             )
             return True, ["visual_analysis_failed"]
 
@@ -415,6 +553,11 @@ class RecipeProcessingWorker:
             logger.warning("Recipe job %s failed with code %s", job_id, code)
         except Exception:
             logger.warning("Could not persist recipe job failure %s", job_id)
+
+    def _get_qwen_client(self):
+        if self._qwen_client is None:
+            self._qwen_client = self.qwen_client_factory()
+        return self._qwen_client
 
 
 def _transcription_dict(job) -> dict:

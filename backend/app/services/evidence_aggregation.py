@@ -68,6 +68,18 @@ def aggregate_recipe_evidence(
         visual_status = metadata.get("visual_status")
         if visual_status in {"provider_disabled", "failed"}:
             warnings.append(f"visual_analysis_{visual_status}:{sample_id}")
+        recognition_status = metadata.get("recognition_status")
+        if recognition_status in {"failed", "partial"}:
+            for warning in metadata.get("recognition_warnings", []):
+                if isinstance(warning, str):
+                    warnings.append(f"visual_recognition:{sample_id}:{warning}")
+            if not metadata.get("recognition_warnings"):
+                warnings.append(f"visual_recognition_{recognition_status}:{sample_id}")
+        if visual_status == "partial":
+            warnings.append(f"visual_analysis_partial:{sample_id}")
+            for warning in metadata.get("visual_warnings", []):
+                if isinstance(warning, str):
+                    warnings.append(f"visual_analysis:{sample_id}:{warning}")
 
     # Do not collapse conflicting observations; keep the originals and state that
     # comparisons require human review.
