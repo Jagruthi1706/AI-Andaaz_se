@@ -1,4 +1,9 @@
 .tools/
-samples/
-output/
-
+samples/*
+!samples/tone.mp4
+output/*
+!output/examples/
+output/examples/*
+!output/examples/tone.json
+!output/examples/normalization.json
+!output/examples/validation.md
