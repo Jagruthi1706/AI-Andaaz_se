@@ -490,6 +490,172 @@ def test_video_partial_recognition_warning_survives_cached_reprocessing(tmp_path
     assert len(recognition_calls) == 2
 
 
+def _failed_frame_extraction_metadata():
+    return {
+        "video_inspected": True,
+        "video_preparation_status": "failed",
+        "frame_extraction_status": "failed",
+        "visual_status": "not_attempted",
+        "recognition_status": "not_attempted",
+        "visual_warnings": ["no_video_frames"],
+        "audio_status": "skipped_silent_video",
+        "frame_extraction_diagnostics": [
+            "periodic:exit_2880417800:Error splitting the argument list: Option not found"
+        ],
+    }
+
+
+def test_failed_video_frame_extraction_retries_on_next_recipe_job_and_reaches_pipeline(tmp_path, monkeypatch):
+    repository = RecipeRepository(tmp_path / "video-retry.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "video-retry.sqlite3")
+    recipe = repository.create_recipe("Retry video frames")
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/retry.mp4", "video/mp4")
+    transcription, _ = transcriptions.create_or_get_active(asset["object_key"])
+    transcriptions.transition(transcription.transcription_id, "processing")
+    transcriptions.transition(transcription.transcription_id, "completed", transcript={
+        "text": "Add rice.", "source_language": "en", "detected_languages": ["en"],
+        "segments": [{"start_seconds": 1.0, "end_seconds": 2.0, "text": "Add rice."}],
+    })
+    failed_metadata = _failed_frame_extraction_metadata()
+    failed_metadata.update({
+        "transcription_job_id": transcription.transcription_id,
+        "transcription_recipe_job_id": "previous-job",
+    })
+    repository.update_asset(
+        asset["sample_id"], integrity_status="failed", processing_status="completed",
+        error_code="no_video_frames", error_message="No frames",
+        processing_metadata=failed_metadata,
+    )
+    job, _ = repository.create_or_get_processing_job(recipe["recipe_id"])
+
+    prepare_calls = []
+
+    class RetryVideoService:
+        @contextmanager
+        def prepare_video(self, key):
+            prepare_calls.append(key)
+            yield PreparedVideo(
+                local_path=Path("source.mp4"), duration_seconds=10, width=640, height=480,
+                frame_rate="30/1", video_codec="h264", has_audio=True,
+                frames=(VideoFrame("retried-frame", Path("retried.jpg"), 3.0, "fallback_periodic"),),
+                warnings=(),
+            )
+
+    pipeline_inputs = []
+
+    def recording_pipeline_factory():
+        delegate = fake_pipeline_factory()
+
+        class RecordingPipeline:
+            def run(self, pipeline_input, *, qwen_client=None):
+                pipeline_inputs.append(pipeline_input)
+                return delegate.run(pipeline_input, qwen_client=qwen_client)
+
+        return RecordingPipeline()
+
+    monkeypatch.setattr(worker_module, "recognize_visual_ingredients", lambda *_args, **_kwargs: [])
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=RetryVideoService,
+        visual_provider_factory=FakeVisualProvider,
+        recipe_ai_pipeline_factory=recording_pipeline_factory,
+    )
+
+    assert worker.process_next_pending()
+    saved = repository.get_recipe(recipe["recipe_id"])
+    persisted_asset = saved["media_assets"][0]
+    metadata = persisted_asset["processing_metadata"]
+    assert prepare_calls == [asset["object_key"]]
+    assert metadata["video_preparation_status"] == "completed"
+    assert metadata["frame_extraction_status"] == "completed"
+    assert metadata["frame_extraction_diagnostics"] == []
+    assert "no_video_frames" not in metadata["visual_warnings"]
+    assert metadata["has_audio"] is True
+    assert persisted_asset["integrity_status"] == "verified"
+    assert persisted_asset["error_code"] is None
+    assert len(pipeline_inputs) == 1
+    assert pipeline_inputs[0].visual_observations[0].evidence.frame_ids
+    assert any(item["evidence_type"] == "visual_observation" for item in saved["evidence"])
+    assert repository.get_processing_job(job["job_id"])["result"]["generated_recipe"] is not None
+
+
+def test_failed_video_frame_retry_replaces_extraction_diagnostics(tmp_path):
+    repository = RecipeRepository(tmp_path / "video-retry-failed.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "video-retry-failed.sqlite3")
+    recipe = repository.create_recipe()
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/retry-fails.mp4", "video/mp4")
+    repository.update_asset(
+        asset["sample_id"], integrity_status="failed", processing_status="completed",
+        error_code="no_video_frames", error_message="Old failure",
+        processing_metadata=_failed_frame_extraction_metadata(),
+    )
+    calls = []
+
+    class FailingRetryVideoService:
+        @contextmanager
+        def prepare_video(self, key):
+            calls.append(key)
+            raise VisualMediaError(
+                "no_video_frames", "No frames on retry",
+                diagnostics=("fallback_periodic:exit_1:decoder failed",),
+            )
+            yield  # pragma: no cover
+
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        video_service_factory=FailingRetryVideoService,
+    )
+    pending, failed, warnings = worker._process_video_asset(
+        repository.get_asset(asset["sample_id"]), "retry-job", {},
+    )
+    persisted = repository.get_asset(asset["sample_id"])
+    metadata = persisted["processing_metadata"]
+    assert calls == [asset["object_key"]]
+    assert failed is True
+    assert "no_video_frames" in warnings
+    assert metadata["frame_extraction_status"] == "failed"
+    assert metadata["frame_extraction_diagnostics"] == ["fallback_periodic:exit_1:decoder failed"]
+
+
+def test_successfully_prepared_cached_video_does_not_retry(tmp_path):
+    repository = RecipeRepository(tmp_path / "video-cache.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "video-cache.sqlite3")
+    recipe = repository.create_recipe()
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/cached.mp4", "video/mp4")
+    repository.update_asset(
+        asset["sample_id"], processing_status="completed",
+        processing_metadata={
+            "video_inspected": True,
+            "video_preparation_status": "completed",
+            "frame_extraction_status": "completed",
+            "visual_status": "completed",
+            "recognition_status": "completed",
+            "has_audio": False,
+            "frames": [{"frame_id": "cached-frame", "timestamp_seconds": 2.0}],
+            "visual_observations": [],
+            "visual_warnings": [],
+        },
+    )
+    cached_asset = repository.get_asset(asset["sample_id"])
+
+    class MustNotPrepareVideo:
+        @contextmanager
+        def prepare_video(self, _key):
+            raise AssertionError("Cached successful video should not be prepared again")
+            yield  # pragma: no cover
+
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        video_service_factory=MustNotPrepareVideo,
+        settings=Settings(visual_analysis_provider="groq"),
+    )
+    pending, failed, warnings = worker._process_video_asset(cached_asset, "cached-job", {})
+    assert not pending
+    assert not failed
+    assert warnings == []
+
+
 def test_visual_failure_keeps_successful_audio_evidence_in_aggregation():
     assets = [
         {
@@ -529,3 +695,330 @@ def test_visual_failure_keeps_successful_audio_evidence_in_aggregation():
     assert any(item["evidence_type"] == "transcript_segment" for item in result["evidence"])
     assert any(item["evidence_type"] == "visual_observation" for item in result["evidence"])
     assert any("frame_analysis_failed" in warning for warning in result["warnings"])
+
+
+def test_video_visual_rate_limit_stops_remaining_frame_requests(tmp_path, monkeypatch):
+    repository = RecipeRepository(tmp_path / "visual-rate-limit.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "visual-rate-limit.sqlite3")
+    recipe = repository.create_recipe()
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/rate.mp4", "video/mp4")
+
+    class TwoFrameVideoService:
+        @contextmanager
+        def prepare_video(self, _key):
+            yield PreparedVideo(
+                local_path=Path("source.mp4"), duration_seconds=10, width=640, height=480,
+                frame_rate="30/1", video_codec="h264", has_audio=False,
+                frames=(VideoFrame("F1", Path("1.jpg"), 1.0, "periodic"),
+                        VideoFrame("F2", Path("2.jpg"), 2.0, "periodic")), warnings=(),
+            )
+
+    class RateLimitedProvider:
+        def __init__(self):
+            self.calls = 0
+
+        def analyze(self, *_args, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return [{
+                    "evidence_id": kwargs["evidence_id"],
+                    "evidence_type": "visual_observation",
+                    "sample_id": kwargs["sample_id"],
+                    "kind": "ingredient",
+                    "label": "onion",
+                    "description": "An onion is visible",
+                    "confidence": "medium",
+                    "timestamp_seconds": kwargs["timestamp_seconds"],
+                }]
+            raise worker_module.VisualAnalysisError(
+                "visual_provider_rate_limited", "Visual analysis was rate limited", 429,
+                {"retry-after": "14", "x-ratelimit-reset-tokens": "52s"},
+            )
+
+    provider = RateLimitedProvider()
+    recognition_calls = []
+    monkeypatch.setattr(
+        worker_module, "recognize_visual_ingredients",
+        lambda *_args, **_kwargs: recognition_calls.append(1),
+    )
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=TwoFrameVideoService,
+        visual_provider_factory=lambda: provider,
+    )
+    _, failed, warnings = worker._process_video_asset(asset, "job", {})
+    metadata = repository.get_asset(asset["sample_id"])["processing_metadata"]
+    assert failed
+    assert provider.calls == 2
+    assert recognition_calls == []
+    assert "visual_provider_rate_limited" in warnings
+    assert "groq_retry-after:14" in warnings
+    assert metadata["recognition_status"] == "not_attempted"
+    assert len(metadata["visual_observations"]) == 1
+
+
+def test_job_rate_limit_skips_later_assets_but_processes_audio_and_resets_for_next_job(tmp_path, monkeypatch):
+    repository = RecipeRepository(tmp_path / "job-rate-limit.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "job-rate-limit.sqlite3")
+
+    first_recipe = repository.create_recipe("Limited recipe")
+    first_image = register(repository, first_recipe["recipe_id"], "image", "uploads/limited-1.jpg", "image/jpeg")
+    later_image = register(repository, first_recipe["recipe_id"], "image", "uploads/limited-2.jpg", "image/jpeg")
+    audio_asset = register(repository, first_recipe["recipe_id"], "audio", "uploads/limited.wav", "audio/wav")
+    transcription, _ = transcriptions.create_or_get_active(audio_asset["object_key"])
+    transcriptions.transition(transcription.transcription_id, "processing")
+    transcriptions.transition(transcription.transcription_id, "completed", transcript={
+        "text": "Add salt.", "source_language": "en", "detected_languages": ["en"],
+        "segments": [{"start_seconds": 1.0, "end_seconds": 2.0, "text": "Add salt."}],
+    })
+    repository.update_asset(
+        audio_asset["sample_id"],
+        processing_metadata={"transcription_job_id": transcription.transcription_id},
+    )
+    first_job, _ = repository.create_or_get_processing_job(first_recipe["recipe_id"])
+
+    second_recipe = repository.create_recipe("Next job")
+    second_image = register(repository, second_recipe["recipe_id"], "image", "uploads/next.jpg", "image/jpeg")
+    second_job, _ = repository.create_or_get_processing_job(second_recipe["recipe_id"])
+
+    provider_calls = []
+
+    class FirstCallLimitedThenHealthyProvider:
+        def analyze(self, _path, *, sample_id, evidence_id, timestamp_seconds=None):
+            provider_calls.append(sample_id)
+            if len(provider_calls) == 1:
+                raise worker_module.VisualAnalysisError(
+                    "visual_provider_rate_limited", "Visual analysis was rate limited", 429,
+                    {"retry-after": "14", "authorization": "Bearer secret"},
+                )
+            return [{
+                "evidence_id": evidence_id, "evidence_type": "visual_observation",
+                "sample_id": sample_id, "kind": "ingredient", "label": "tomato",
+                "description": "A tomato is visible", "confidence": "medium",
+                "timestamp_seconds": timestamp_seconds,
+            }]
+
+    recognize_calls = []
+    monkeypatch.setattr(
+        worker_module, "recognize_visual_ingredients",
+        lambda frames, **_kwargs: recognize_calls.append(frames[0].frame_id) or [],
+    )
+    visual_provider = FirstCallLimitedThenHealthyProvider()
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        image_service_factory=FakeImageService,
+        visual_provider_factory=lambda: visual_provider,
+    )
+
+    assert worker.process_next_pending()
+    first_result = repository.get_processing_job(first_job["job_id"])
+    assert first_result["status"] == "partially_completed"
+    assert any(item["evidence_type"] == "transcript_segment" for item in first_result["result"]["evidence"])
+    assert provider_calls == [first_image["sample_id"]]
+    assert recognize_calls == []
+    assert repository.get_asset(later_image["sample_id"])["processing_metadata"] == {}
+
+    assert worker.process_next_pending()
+    second_result = repository.get_processing_job(second_job["job_id"])
+    assert provider_calls == [first_image["sample_id"], second_image["sample_id"]]
+    assert recognize_calls == [f"frame:{second_image['sample_id']}:image"]
+    assert any(item["evidence_type"] == "visual_observation" for item in second_result["result"]["evidence"])
+
+
+def test_image_rate_limit_suppresses_later_video_calls_but_keeps_video_audio(tmp_path, monkeypatch):
+    repository = RecipeRepository(tmp_path / "image-limit-video-audio.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "image-limit-video-audio.sqlite3")
+    recipe = repository.create_recipe("Image limit and video audio")
+    image_asset = register(repository, recipe["recipe_id"], "image", "uploads/first.jpg", "image/jpeg")
+    video_asset = register(repository, recipe["recipe_id"], "video", "uploads/later.mp4", "video/mp4")
+    transcription, _ = transcriptions.create_or_get_active(video_asset["object_key"])
+    transcriptions.transition(transcription.transcription_id, "processing")
+    transcriptions.transition(transcription.transcription_id, "completed", transcript={
+        "text": "Add salt.", "source_language": "en", "detected_languages": ["en"],
+        "segments": [{"start_seconds": 1.0, "end_seconds": 2.0, "text": "Add salt."}],
+    })
+    repository.update_asset(
+        video_asset["sample_id"],
+        processing_metadata={"transcription_job_id": transcription.transcription_id},
+    )
+    job, _ = repository.create_or_get_processing_job(recipe["recipe_id"])
+
+    provider_calls = []
+    recognition_calls = []
+    prepare_calls = []
+
+    class FirstAssetRateLimitedProvider:
+        def analyze(self, _path, *, sample_id, **_kwargs):
+            provider_calls.append(sample_id)
+            raise worker_module.VisualAnalysisError(
+                "visual_provider_rate_limited", "Visual analysis was rate limited", 429,
+                {"retry-after": "14"},
+            )
+
+    class VideoWithAudioService:
+        @contextmanager
+        def prepare_video(self, key):
+            prepare_calls.append(key)
+            yield PreparedVideo(
+                local_path=Path("source.mp4"), duration_seconds=10, width=640, height=480,
+                frame_rate="30/1", video_codec="h264", has_audio=True,
+                frames=(VideoFrame("F1", Path("1.jpg"), 1.0, "periodic"),
+                        VideoFrame("F2", Path("2.jpg"), 2.0, "periodic")), warnings=(),
+            )
+
+    monkeypatch.setattr(
+        worker_module, "recognize_visual_ingredients",
+        lambda *_args, **_kwargs: recognition_calls.append(1) or [],
+    )
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        image_service_factory=FakeImageService,
+        video_service_factory=VideoWithAudioService,
+        visual_provider_factory=FirstAssetRateLimitedProvider,
+    )
+
+    assert worker.process_next_pending()
+    result = repository.get_processing_job(job["job_id"])["result"]
+    persisted_video = repository.get_asset(video_asset["sample_id"])
+    assert provider_calls == [image_asset["sample_id"]]
+    assert recognition_calls == []
+    assert prepare_calls == [video_asset["object_key"]]
+    assert persisted_video["processing_metadata"]["has_audio"] is True
+    assert persisted_video["processing_metadata"]["audio_status"] == "completed"
+    assert any(item["evidence_type"] == "transcript_segment" for item in result["evidence"])
+    assert "visual_provider_rate_limited" in result["warnings"]
+    assert "groq_retry-after:14" in result["warnings"]
+
+
+def test_qwen_visual_rate_limit_stops_later_frames_assets_and_pipeline(tmp_path, monkeypatch):
+    from AI.recipe_intelligence.qwen_client import QwenRateLimitError
+
+    repository = RecipeRepository(tmp_path / "qwen-job-rate-limit.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "qwen-job-rate-limit.sqlite3")
+    recipe = repository.create_recipe()
+    register(repository, recipe["recipe_id"], "video", "uploads/qwen-limited.mp4", "video/mp4")
+    later_image = register(repository, recipe["recipe_id"], "image", "uploads/qwen-later.jpg", "image/jpeg")
+    job, _ = repository.create_or_get_processing_job(recipe["recipe_id"])
+
+    class TwoFrameVideoService:
+        @contextmanager
+        def prepare_video(self, _key):
+            yield PreparedVideo(
+                local_path=Path("source.mp4"), duration_seconds=10, width=640, height=480,
+                frame_rate="30/1", video_codec="h264", has_audio=False,
+                frames=(VideoFrame("F1", Path("1.jpg"), 1.0, "periodic"),
+                        VideoFrame("F2", Path("2.jpg"), 2.0, "periodic")), warnings=(),
+            )
+
+    visual_calls = []
+
+    class RecordingVisualProvider:
+        def analyze(self, _path, *, sample_id, evidence_id, timestamp_seconds=None):
+            visual_calls.append(sample_id)
+            return [{
+                "evidence_id": evidence_id, "evidence_type": "visual_observation",
+                "sample_id": sample_id, "kind": "ingredient", "label": "onion",
+                "description": "An onion is visible", "confidence": "medium",
+                "timestamp_seconds": timestamp_seconds,
+            }]
+
+    recognition_calls = []
+
+    def rate_limited_recognition(frames, **_kwargs):
+        recognition_calls.append(frames[0].frame_id)
+        raise QwenRateLimitError("provider payload", provider_metadata={
+            "retry-after": "14", "authorization": "Bearer secret",
+        })
+
+    pipeline_calls = []
+    monkeypatch.setattr(worker_module, "recognize_visual_ingredients", rate_limited_recognition)
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=TwoFrameVideoService,
+        visual_provider_factory=RecordingVisualProvider,
+        recipe_ai_pipeline_factory=lambda: pipeline_calls.append(1),
+        image_service_factory=FakeImageService,
+    )
+    assert worker.process_next_pending()
+    result = repository.get_processing_job(job["job_id"])["result"]
+    assert visual_calls == [repository.get_recipe(recipe["recipe_id"])["media_assets"][0]["sample_id"]] * 2
+    assert len(recognition_calls) == 1
+    assert pipeline_calls == []
+    assert result["pipeline_diagnostics"]["error_code"] == "qwen_rate_limited"
+    assert result["pipeline_diagnostics"]["provider_metadata"] == {"retry-after": "14"}
+    assert "groq_retry-after:14" in result["warnings"]
+    assert len(result["evidence"]) == 2
+    assert repository.get_asset(later_image["sample_id"])["processing_metadata"] == {}
+
+
+def test_rate_limit_with_pending_audio_does_not_requeue_same_recipe_job(tmp_path):
+    repository = RecipeRepository(tmp_path / "rate-limit-awaiting-audio.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "rate-limit-awaiting-audio.sqlite3")
+    recipe = repository.create_recipe()
+    register(repository, recipe["recipe_id"], "image", "uploads/limited.jpg", "image/jpeg")
+    audio_asset = register(repository, recipe["recipe_id"], "audio", "uploads/pending.wav", "audio/wav")
+    transcription, _ = transcriptions.create_or_get_active(audio_asset["object_key"])
+    transcriptions.transition(transcription.transcription_id, "processing")
+    repository.update_asset(
+        audio_asset["sample_id"],
+        processing_metadata={"transcription_job_id": transcription.transcription_id},
+    )
+    job, _ = repository.create_or_get_processing_job(recipe["recipe_id"])
+    provider_calls = []
+
+    class LimitedProvider:
+        def analyze(self, *_args, **_kwargs):
+            provider_calls.append(1)
+            raise worker_module.VisualAnalysisError(
+                "visual_provider_rate_limited", "Visual analysis was rate limited", 429,
+                {"retry-after": "14"},
+            )
+
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        image_service_factory=FakeImageService,
+        visual_provider_factory=LimitedProvider,
+    )
+    assert worker.process_next_pending()
+    saved_job = repository.get_processing_job(job["job_id"])
+    assert saved_job["status"] == "partially_completed"
+    assert saved_job["stage"] == "partial"
+    assert saved_job["result"]["pipeline_diagnostics"]["error_code"] == "visual_provider_rate_limited"
+    assert transcriptions.get(transcription.transcription_id).status == "processing"
+    assert provider_calls == [1]
+    assert not worker.process_next_pending()
+
+
+def test_rate_limit_metadata_formatter_allows_only_safe_bounded_fields():
+    safe = worker_module._sanitize_rate_limit_metadata({
+        "retry-after": "14",
+        "x-ratelimit-remaining-tokens": "1048",
+        "x-ratelimit-reset-tokens": "52.14s",
+        "provider_type": "tokens",
+        "provider_code": "rate_limit_exceeded",
+        "authorization": "Bearer secret",
+        "raw_body": "private provider response",
+        "x-ratelimit-limit-requests": 100,
+        "x-ratelimit-remaining-requests": "999999999999999999999999999",
+        "x-ratelimit-reset-requests": "../../private",
+        "provider_type_extra": "tokens",
+    })
+    assert safe == {
+        "retry-after": "14",
+        "x-ratelimit-remaining-tokens": "1048",
+        "x-ratelimit-reset-tokens": "52.14s",
+        "provider_type": "tokens",
+        "provider_code": "rate_limit_exceeded",
+    }
+    assert worker_module._provider_metadata_warnings(safe) == [
+        "groq_provider_code:rate_limit_exceeded",
+        "groq_provider_type:tokens",
+        "groq_retry-after:14",
+        "groq_x-ratelimit-remaining-tokens:1048",
+        "groq_x-ratelimit-reset-tokens:52.14s",
+    ]

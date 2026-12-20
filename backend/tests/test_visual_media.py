@@ -90,8 +90,10 @@ def test_image_dimension_cap_rejects_before_decode(tmp_path, monkeypatch):
 def test_video_extracts_periodic_scene_and_key_frames_with_timestamps(tmp_path, monkeypatch):
     settings = Settings(visual_frame_interval_seconds=10, visual_max_frames_per_video=6)
     timestamps_by_method = {"fps=": "0.000000", "scene": "5.000000", "pict_type": "10.000000"}
+    calls = []
 
     def fake_run(command, **kwargs):
+        calls.append(command)
         filter_value = command[command.index("-vf") + 1]
         if "fps=" in filter_value:
             method, timestamp, content = "periodic", timestamps_by_method["fps="], b"periodic"
@@ -116,6 +118,9 @@ def test_video_extracts_periodic_scene_and_key_frames_with_timestamps(tmp_path, 
         assert prepared.duration_seconds == 21
         assert [frame.timestamp_seconds for frame in prepared.frames] == [0, 5, 10]
         assert {frame.extraction_method for frame in prepared.frames} == {"periodic", "scene_change", "key_frame"}
+    assert len(calls) == 3
+    assert all(command[command.index("-fps_mode") + 1] == "vfr" for command in calls)
+    assert all("-vsync" not in command for command in calls)
     assert all(not path.exists() for path in frame_paths)
 
 
@@ -156,7 +161,11 @@ def test_simple_periodic_fallback_recovers_readable_frame_after_filtered_passes_
         assert prepared.frames[0].extraction_method == "fallback_periodic"
         assert prepared.frames[0].timestamp_seconds == 2.0
         assert all("-map" in command and "0:v:0" in command for command in calls)
+        frame_path = prepared.frames[0].path
     assert len(calls) == 4
+    assert all(command[command.index("-fps_mode") + 1] == "vfr" for command in calls)
+    assert all("-vsync" not in command for command in calls)
+    assert not frame_path.exists()
 
 
 def test_all_frame_passes_failure_retains_safe_concise_diagnostics(monkeypatch):
@@ -176,5 +185,7 @@ def test_all_frame_passes_failure_retains_safe_concise_diagnostics(monkeypatch):
             pytest.fail("No frames should be yielded")
     assert raised.value.code == "no_video_frames"
     assert len(raised.value.diagnostics) == 4
+    assert all(command[command.index("-fps_mode") + 1] == "vfr" for command in calls)
+    assert all("-vsync" not in command for command in calls)
     assert all(any(name in item for name in ("periodic", "scene_change", "key_frame", "fallback_periodic")) for item in raised.value.diagnostics)
     assert all("secret.mp4" not in item and "C:\\private" not in item for item in raised.value.diagnostics)

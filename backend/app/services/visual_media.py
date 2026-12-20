@@ -242,7 +242,7 @@ class VideoFrameExtractionService:
                 self.settings.ffmpeg_binary, "-nostdin", "-hide_banner", "-loglevel", "info",
                 "-i", str(video), "-map", "0:v:0", "-an", "-sn", "-dn",
                 "-vf", filter_graph, "-frames:v", str(frame_cap),
-                "-vsync", "vfr", "-q:v", "4", "-y", str(prefix),
+                "-fps_mode", "vfr", "-q:v", "4", "-y", str(prefix),
             ]
             try:
                 result = subprocess.run(

@@ -13,11 +13,15 @@ from app.core.config import Settings, get_settings
 
 
 class VisualAnalysisError(RuntimeError):
-    def __init__(self, code: str, message: str, status_code: int = 502) -> None:
+    def __init__(
+        self, code: str, message: str, status_code: int = 502,
+        provider_metadata: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.status_code = status_code
+        self.provider_metadata = provider_metadata or {}
 
 
 class VisualAnalysisProvider(Protocol):
@@ -91,7 +95,10 @@ class GroqVisualAnalysisProvider:
         if response.status_code in (401, 403):
             raise VisualAnalysisError("visual_provider_authentication_failed", "Visual provider rejected its credentials", 502)
         if response.status_code == 429:
-            raise VisualAnalysisError("visual_provider_rate_limited", "Visual provider rate limit was reached", 429)
+            raise VisualAnalysisError(
+                "visual_provider_rate_limited", "Visual provider rate limit was reached", 429,
+                _safe_rate_limit_metadata(response),
+            )
         if response.status_code < 200 or response.status_code >= 300:
             raise VisualAnalysisError("visual_provider_request_failed", "Visual analysis request failed", 502)
         try:
@@ -126,6 +133,28 @@ class GroqVisualAnalysisProvider:
                 "timestamp_seconds": timestamp_seconds,
             })
         return normalized
+
+
+def _safe_rate_limit_metadata(response: Any) -> dict[str, str]:
+    allowed = {
+        "retry-after", "x-ratelimit-limit-requests", "x-ratelimit-remaining-requests",
+        "x-ratelimit-reset-requests", "x-ratelimit-limit-tokens",
+        "x-ratelimit-remaining-tokens", "x-ratelimit-reset-tokens",
+    }
+    result: dict[str, str] = {}
+    headers = getattr(response, "headers", None)
+    if headers is None:
+        return result
+    try:
+        pairs = headers.items()
+    except AttributeError:
+        return result
+    for key, value in pairs:
+        name, content = str(key).casefold(), str(value).strip()
+        if name in allowed and content and len(content) <= 48:
+            if all(char.isalnum() or char in " .,:+-/" for char in content):
+                result[name] = content
+    return result
 
 
 def get_visual_analysis_provider(settings: Settings | None = None) -> VisualAnalysisProvider | None:

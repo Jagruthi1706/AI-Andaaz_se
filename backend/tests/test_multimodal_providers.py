@@ -12,9 +12,10 @@ SECRET = "provider-secret-for-mocks"
 
 
 class FakeResponse:
-    def __init__(self, status_code=200, content=None):
+    def __init__(self, status_code=200, content=None, headers=None):
         self.status_code = status_code
         self.content = content
+        self.headers = headers or {}
 
     def json(self):
         if isinstance(self.content, Exception):
@@ -72,6 +73,23 @@ def test_groq_visual_provider_sanitizes_failures(tmp_path, monkeypatch, response
     assert error.value.code == code
     assert SECRET not in str(error.value)
     assert "private request" not in str(error.value)
+
+
+def test_visual_429_exposes_only_safe_retry_headers(tmp_path, monkeypatch):
+    image = tmp_path / "frame.jpg"
+    image.write_bytes(b"jpeg")
+    response = FakeResponse(429, {"error": "private prompt content"}, headers={
+        "Retry-After": "14", "x-ratelimit-remaining-tokens": "1048",
+        "authorization": "Bearer private-secret", "x-request-id": "secret-id",
+    })
+    mock_post(monkeypatch, response)
+    provider = GroqVisualAnalysisProvider(Settings(groq_api_key=SECRET))
+    with pytest.raises(VisualAnalysisError) as error:
+        provider.analyze(image, sample_id="s1", evidence_id="e1")
+    assert error.value.provider_metadata == {
+        "retry-after": "14", "x-ratelimit-remaining-tokens": "1048"
+    }
+    assert SECRET not in repr(error.value.provider_metadata)
 
 
 def test_recipe_generator_validates_evidence_references(tmp_path, monkeypatch):

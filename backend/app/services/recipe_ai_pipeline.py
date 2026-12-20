@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
 try:
@@ -77,6 +78,20 @@ class RecipeAIPipelineError(ValueError):
         self.message = message
         self.provider_metadata = dict(provider_metadata or {})
         self.stage = stage or code
+
+
+_RATE_LIMIT_DIAGNOSTIC_KEYS = frozenset({
+    "retry-after",
+    "x-ratelimit-limit-requests",
+    "x-ratelimit-remaining-requests",
+    "x-ratelimit-reset-requests",
+    "x-ratelimit-limit-tokens",
+    "x-ratelimit-remaining-tokens",
+    "x-ratelimit-reset-tokens",
+    "provider_code",
+    "provider_type",
+})
+_SAFE_SENSORY_ERROR_CODES = frozenset({"sensory_extraction_failed"})
 
 
 @dataclass(frozen=True)
@@ -271,6 +286,12 @@ class RecipeAIPipeline:
                         "Sensory extraction returned an invalid result."
                     )
             except Exception as exc:
+                if isinstance(exc, SensoryIntelligenceError) and exc.code == "qwen_rate_limited":
+                    raise _stage_error(
+                        "sensory_extraction_failed",
+                        "Sensory extraction was rate limited; recipe generation was deferred.",
+                        exc,
+                    ) from None
                 sensory = SensoryKnowledgeResult(
                     sensory_cues=[],
                     traditional_cooking_tips=[],
@@ -283,8 +304,8 @@ class RecipeAIPipeline:
                     )],
                 )
                 warnings.append("sensory_extraction_failed")
-                error_code = getattr(exc, "code", None)
-                if isinstance(error_code, str) and error_code != "sensory_extraction_failed":
+                error_code = _sanitize_sensory_error_code(getattr(exc, "code", None))
+                if error_code is not None and error_code != "sensory_extraction_failed":
                     warnings.append(error_code)
                 warnings.extend(_provider_metadata_warnings(
                     getattr(exc, "provider_metadata", {})
@@ -1094,16 +1115,38 @@ def _stage_error(code: str, message: str, exc: Exception) -> RecipeAIPipelineErr
 
 
 def _provider_metadata_warnings(metadata: Any) -> list[str]:
+    safe_metadata = _sanitize_rate_limit_metadata(metadata)
+    return [f"groq_{key}:{value}" for key, value in sorted(safe_metadata.items())]
+
+
+def _sanitize_rate_limit_metadata(metadata: Any) -> dict[str, str]:
+    """Allow only short, well-formed rate-limit headers and provider identifiers."""
     if not isinstance(metadata, Mapping):
-        return []
-    return [
-        f"groq_{key}:{value}"
-        for key, value in sorted(metadata.items())
-        if isinstance(key, str)
-        and isinstance(value, str)
-        and len(key) <= 48
-        and len(value) <= 48
-    ]
+        return {}
+    sanitized: dict[str, str] = {}
+    for raw_key, raw_value in metadata.items():
+        if not isinstance(raw_key, str) or not isinstance(raw_value, str):
+            continue
+        key, value = raw_key.casefold(), raw_value.strip()
+        if key not in _RATE_LIMIT_DIAGNOSTIC_KEYS or not value or len(value) > 48:
+            continue
+        if key in {"provider_code", "provider_type"}:
+            valid = re.fullmatch(r"[A-Za-z0-9_.-]{1,48}", value) is not None
+        elif key == "retry-after":
+            valid = re.fullmatch(r"\d{1,8}", value) is not None
+        elif key.endswith("-reset-requests") or key.endswith("-reset-tokens"):
+            valid = re.fullmatch(r"(?:\d+(?:\.\d+)?(?:ms|s|m|h))+", value) is not None
+        else:
+            valid = re.fullmatch(r"\d{1,12}", value) is not None
+        if valid:
+            sanitized[key] = value
+    return sanitized
+
+
+def _sanitize_sensory_error_code(value: Any) -> str | None:
+    if isinstance(value, str) and value in _SAFE_SENSORY_ERROR_CODES:
+        return value
+    return None
 
 
 def _tuple(values: Iterable[Any] | Any) -> tuple[Any, ...]:

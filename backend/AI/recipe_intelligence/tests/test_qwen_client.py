@@ -138,3 +138,32 @@ def test_rate_limit_error_keeps_only_sanitized_retry_metadata():
         "provider_code": "rate_limit_exceeded",
     }
     assert "private" not in str(raised.value)
+
+
+def test_rate_limited_call_is_not_repeated_and_later_explicit_call_can_succeed():
+    rate_error_type = type("RateLimitError", (Exception,), {})
+    rate_error = rate_error_type("provider details must not leak")
+    rate_error.response = SimpleNamespace(headers={"retry-after": "14"})
+
+    class SequencedCompletions:
+        def __init__(self):
+            self.calls = 0
+
+        def create(self, **_kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                raise rate_error
+            return _response("Recovered after caller waited")
+
+    completions = SequencedCompletions()
+    fake = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+    client = QwenClient(client=fake)
+    with pytest.raises(QwenRateLimitError) as raised:
+        client.generate_text("system", "user")
+    assert raised.value.retry_after == "14"
+    assert completions.calls == 1
+
+    # A separate caller initiated attempt can recover once it has observed the
+    # retry guidance and waited outside this client/worker call.
+    assert client.generate_text("system", "user") == "Recovered after caller waited"
+    assert completions.calls == 2
