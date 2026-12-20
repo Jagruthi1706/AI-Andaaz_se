@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 import time
 from typing import Callable
@@ -392,14 +393,36 @@ class RecipeProcessingWorker:
         warnings: list[str] = []
         failed = False
         visual_provider_enabled = self.settings.visual_analysis_provider != "none"
-        should_prepare_video = (
+        rate_limit_code = _stored_visual_rate_limit(metadata)
+        stored_rate_metadata = _stored_rate_limit_metadata(metadata)
+        retry_at = _parse_rate_limit_deadline(metadata.get("provider_rate_limit_until"))
+        if rate_limit_code and retry_at is None:
+            # Reconstruct a legacy deadline from allowlisted warning fields.
+            # Missing or malformed headers use the shared 60-second fallback.
+            retry_at = _rate_limit_deadline(stored_rate_metadata)
+            self.recipe_repository.update_asset(
+                asset["sample_id"], processing_metadata={
+                    "provider_rate_limit_code": rate_limit_code,
+                    "provider_rate_limit_metadata": stored_rate_metadata,
+                    "provider_rate_limit_until": retry_at.isoformat(),
+                },
+            )
+        cooldown_active = bool(rate_limit_code and retry_at and retry_at > datetime.now(timezone.utc))
+        should_prepare_video = not cooldown_active and (
             not metadata.get("video_inspected")
             or metadata.get("video_preparation_status") == "failed"
             or metadata.get("frame_extraction_status") == "failed"
             or metadata.get("visual_status") == "failed"
             or metadata.get("recognition_status") == "failed"
+            or (metadata.get("visual_status") == "partial" and not cooldown_active)
+            or (metadata.get("recognition_status") in {"partial", "not_attempted"} and not cooldown_active)
             or (metadata.get("visual_status") == "provider_disabled" and visual_provider_enabled)
         )
+        if cooldown_active and metadata.get("video_inspected"):
+            should_prepare_video = False
+            rate_limit_state["code"] = rate_limit_code
+            rate_limit_state["provider_metadata"] = stored_rate_metadata
+            warnings.extend(_stored_rate_limit_warnings(metadata))
         if should_prepare_video:
             try:
                 with self.video_service_factory().prepare_video(asset["object_key"]) as video:
@@ -427,11 +450,29 @@ class RecipeProcessingWorker:
                     provider_already_limited = rate_limit_state.get("code") in {
                         "qwen_rate_limited", "visual_provider_rate_limited"
                     }
+                    prior_observations = list(metadata.get("visual_observations", []))
+                    prior_ingredients = list(metadata.get("visual_ingredients", []))
+                    frame_status = dict(metadata.get("visual_frame_status", {}))
+                    recognition_frame_status = dict(metadata.get("recognition_frame_status", {}))
+                    # Migrate what can be proven from legacy observations. A
+                    # successful observation identifies its timestamped frame.
+                    if not frame_status:
+                        for observation in prior_observations:
+                            key = _frame_key_from_timestamp(observation.get("timestamp_seconds"))
+                            if key:
+                                frame_status[key] = "completed"
+                    if metadata.get("visual_status") == "completed":
+                        for frame in video.frames:
+                            frame_status.setdefault(_frame_key(frame), "completed")
+                    if metadata.get("recognition_status") == "completed":
+                        for frame in video.frames:
+                            recognition_frame_status.setdefault(_frame_key(frame), "completed")
                     if provider_already_limited:
                         observations, visual_status, frame_errors = [], "not_attempted", []
                     else:
-                        observations, visual_status, frame_errors = self._analyze_frames(
-                            asset, video.frames, rate_limit_state=rate_limit_state
+                        observations, visual_status, frame_errors, frame_status = self._analyze_frames(
+                            asset, video.frames, rate_limit_state=rate_limit_state,
+                            prior_status=frame_status,
                         )
                     recognized = []
                     recognition_errors = []
@@ -439,6 +480,9 @@ class RecipeProcessingWorker:
                     visual_rate_limited = provider_already_limited or "visual_provider_rate_limited" in frame_errors
                     if self.settings.visual_analysis_provider != "none" and not visual_rate_limited:
                         for frame in video.frames:
+                            frame_key = _frame_key(frame)
+                            if recognition_frame_status.get(frame_key) == "completed":
+                                continue
                             app_id = f"{asset['sample_id']}:frame:{frame.frame_id}"
                             canonical_id = f"frame:{app_id}"
                             try:
@@ -446,8 +490,10 @@ class RecipeProcessingWorker:
                                     SimpleNamespace(frame_id=canonical_id, path=frame.path)
                                 ], qwen_client=self._get_qwen_client()))
                                 recognition_successes += 1
+                                recognition_frame_status[frame_key] = "completed"
                             except Exception as exc:
                                 code = getattr(exc, "code", None)
+                                recognition_frame_status[frame_key] = "rate_limited" if code == "qwen_rate_limited" else "failed"
                                 if code == "qwen_rate_limited":
                                     _record_rate_limit(
                                         rate_limit_state, code,
@@ -459,12 +505,15 @@ class RecipeProcessingWorker:
                                     ))
                                     break
                                 recognition_errors.append("visual_ingredient_recognition_failed")
+                    all_ingredients = _merge_records(prior_ingredients, [item.model_dump(mode="json") for item in recognized], key=_ingredient_key)
+                    all_observations = _merge_records(prior_observations, observations, key=_observation_key)
                     if visual_ingredients is not None:
-                        visual_ingredients.extend(recognized)
+                        from AI.recipe_intelligence.schemas import Ingredient
+                        visual_ingredients.extend(Ingredient.model_validate(item) for item in all_ingredients)
                     if visual_observations is not None:
-                        visual_observations.extend(observations)
+                        visual_observations.extend(all_observations)
                     frame_errors.extend(recognition_errors)
-                    if recognition_errors and visual_status == "completed":
+                    if recognition_errors and visual_status == "completed" and recognition_errors[0] != "qwen_rate_limited":
                         visual_status = "partial"
                     recognition_status = (
                         "provider_disabled" if self.settings.visual_analysis_provider == "none"
@@ -476,14 +525,27 @@ class RecipeProcessingWorker:
                     failed = failed or bool(recognition_errors) or any(
                         error != "visual_analysis_provider_disabled" for error in frame_errors
                     )
-                    video_info["visual_ingredients"] = [item.model_dump(mode="json") for item in recognized]
+                    video_info["visual_ingredients"] = all_ingredients
                     video_info.update({
-                        "visual_observations": observations,
+                        "visual_observations": all_observations,
                         "visual_status": visual_status,
                         "visual_warnings": list(dict.fromkeys(frame_errors)),
                         "recognition_status": recognition_status,
                         "recognition_warnings": list(dict.fromkeys(recognition_errors)),
+                        "visual_frame_status": frame_status,
+                        "recognition_frame_status": recognition_frame_status,
                     })
+                    if rate_limit_state.get("code"):
+                        deadline = _rate_limit_deadline(rate_limit_state["provider_metadata"])
+                        video_info["provider_rate_limit_code"] = rate_limit_state["code"]
+                        video_info["provider_rate_limit_metadata"] = rate_limit_state["provider_metadata"]
+                        video_info["provider_rate_limit_until"] = deadline.isoformat()
+                    elif visual_status == "completed" and recognition_status == "completed":
+                        video_info.update({
+                            "provider_rate_limit_code": None,
+                            "provider_rate_limit_metadata": {},
+                            "provider_rate_limit_until": None,
+                        })
                     warnings.extend(video.warnings)
                     warnings.extend(frame_errors)
                     has_audio = video.has_audio
@@ -539,6 +601,8 @@ class RecipeProcessingWorker:
                     visual_ingredients.append(Ingredient.model_validate(item))
             if visual_observations is not None:
                 visual_observations.extend(metadata.get("visual_observations", []))
+            if rate_limit_code and cooldown_active:
+                failed = True
 
         pending = False
         if has_audio:
@@ -591,6 +655,27 @@ class RecipeProcessingWorker:
         if rate_limit_state is None:
             rate_limit_state = {"code": None, "provider_metadata": {}}
         metadata = asset.get("processing_metadata") or {}
+        stored_rate_code = _stored_visual_rate_limit(metadata)
+        stored_rate_metadata = _stored_rate_limit_metadata(metadata)
+        stored_deadline = _parse_rate_limit_deadline(metadata.get("provider_rate_limit_until"))
+        if stored_rate_code and stored_deadline is None:
+            stored_deadline = _rate_limit_deadline(stored_rate_metadata)
+            self.recipe_repository.update_asset(
+                asset["sample_id"], processing_metadata={
+                    "provider_rate_limit_code": stored_rate_code,
+                    "provider_rate_limit_metadata": stored_rate_metadata,
+                    "provider_rate_limit_until": stored_deadline.isoformat(),
+                },
+            )
+        if stored_rate_code and stored_deadline and stored_deadline > datetime.now(timezone.utc):
+            rate_limit_state["code"] = stored_rate_code
+            rate_limit_state["provider_metadata"] = stored_rate_metadata
+            if visual_ingredients is not None:
+                from AI.recipe_intelligence.schemas import Ingredient
+                visual_ingredients.extend(Ingredient.model_validate(item) for item in metadata.get("visual_ingredients", []))
+            if visual_observations is not None:
+                visual_observations.extend(metadata.get("visual_observations", []))
+            return True, _stored_rate_limit_warnings(metadata)
         if metadata.get("image_validated") and (
             metadata.get("visual_status") == "completed"
             and metadata.get("recognition_status", "completed") == "completed"
@@ -610,27 +695,44 @@ class RecipeProcessingWorker:
             return False, []
         try:
             with self.image_service_factory().prepare_image(asset) as image:
-                provider = self.visual_provider_factory()
-                if provider is None:
-                    observations, visual_status = [], "provider_disabled"
-                    recognized = []
+                provider = None
+                cached_visual = metadata.get("visual_status") == "completed"
+                if cached_visual:
+                    observations = list(metadata.get("visual_observations", []))
+                    visual_status = "completed"
+                else:
+                    provider = self.visual_provider_factory()
+                    if provider is None:
+                        observations, visual_status = [], "provider_disabled"
+                    else:
+                        observations = provider.analyze(
+                            image.path,
+                            sample_id=asset["sample_id"],
+                            evidence_id=f"{asset['sample_id']}:image",
+                        )
+                        visual_status = "completed"
+                recognition_provider_metadata = {}
+                existing_ingredients = list(metadata.get("visual_ingredients", []))
+                if visual_status == "provider_disabled":
+                    recognized = existing_ingredients
                     recognition_failed = False
                     recognition_rate_limited = False
-                    recognition_provider_metadata = {}
+                elif metadata.get("recognition_status") == "completed":
+                    recognized = existing_ingredients
+                    recognition_failed = False
+                    recognition_rate_limited = False
                 else:
-                    observations = provider.analyze(
-                        image.path,
-                        sample_id=asset["sample_id"],
-                        evidence_id=f"{asset['sample_id']}:image",
-                    )
-                    visual_status = "completed"
-                    recognition_provider_metadata = {}
                     try:
-                        recognized = recognize_visual_ingredients([
+                        new_ingredients = recognize_visual_ingredients([
                             SimpleNamespace(frame_id=f"frame:{asset['sample_id']}:image", path=image.path)
                         ], qwen_client=self._get_qwen_client())
+                        recognized = _merge_records(
+                            existing_ingredients,
+                            [item.model_dump(mode="json") for item in new_ingredients],
+                            key=_ingredient_key,
+                        )
                     except Exception as exc:
-                        recognized = []
+                        recognized = existing_ingredients
                         recognition_failed = True
                         recognition_rate_limited = getattr(exc, "code", None) == "qwen_rate_limited"
                         recognition_provider_metadata = getattr(exc, "provider_metadata", {})
@@ -640,12 +742,17 @@ class RecipeProcessingWorker:
                         recognition_failed = False
                         recognition_rate_limited = False
                 recognition_status = (
-                    "provider_disabled" if provider is None
+                    "provider_disabled" if visual_status == "provider_disabled"
                     else "failed" if recognition_failed
                     else "completed"
                 )
+                recognized_records = [
+                    item.model_dump(mode="json") if hasattr(item, "model_dump") else item
+                    for item in recognized
+                ]
                 if visual_ingredients is not None:
-                    visual_ingredients.extend(recognized)
+                    from AI.recipe_intelligence.schemas import Ingredient
+                    visual_ingredients.extend(Ingredient.model_validate(item) for item in recognized_records)
                 if visual_observations is not None:
                     visual_observations.extend(observations)
                 self.recipe_repository.update_asset(
@@ -666,8 +773,15 @@ class RecipeProcessingWorker:
                             ["qwen_rate_limited" if recognition_rate_limited else "visual_ingredient_recognition_failed"]
                             if recognition_failed else []
                         ),
-                        "visual_observations": observations,
-                        "visual_ingredients": [item.model_dump(mode="json") for item in recognized],
+                        "visual_observations": _merge_records(
+                            list(metadata.get("visual_observations", [])), observations, key=_observation_key
+                        ),
+                        "visual_ingredients": recognized_records,
+                        **(_rate_limit_metadata_fields(rate_limit_state) if rate_limit_state.get("code") else {
+                            "provider_rate_limit_code": None,
+                            "provider_rate_limit_metadata": {},
+                            "provider_rate_limit_until": None,
+                        }),
                     },
                 )
             result_warnings = ["visual_analysis_provider_disabled"] if visual_status == "provider_disabled" else []
@@ -686,14 +800,19 @@ class RecipeProcessingWorker:
             )
             return True, [exc.code]
         except VisualAnalysisError as exc:
+            if exc.code == "visual_provider_rate_limited":
+                _record_rate_limit(rate_limit_state, exc.code, exc.provider_metadata)
             self.recipe_repository.update_asset(
                 asset["sample_id"], integrity_status="verified", processing_status="partial",
                 error_code=exc.code, error_message=exc.message,
-                processing_metadata={"image_validated": True, "visual_status": "failed", "recognition_status": "not_attempted"},
+                processing_metadata={
+                    "image_validated": True, "visual_status": "failed", "recognition_status": "not_attempted",
+                    "visual_warnings": [exc.code],
+                    **(_rate_limit_metadata_fields(rate_limit_state) if exc.code == "visual_provider_rate_limited" else {}),
+                },
             )
             result_warnings = [exc.code]
             if exc.code == "visual_provider_rate_limited":
-                _record_rate_limit(rate_limit_state, exc.code, exc.provider_metadata)
                 result_warnings.extend(_provider_metadata_warnings(rate_limit_state["provider_metadata"]))
             return True, result_warnings
         except Exception:
@@ -706,13 +825,18 @@ class RecipeProcessingWorker:
 
     def _analyze_frames(
         self, asset: dict, frames, *, rate_limit_state: dict[str, object] | None = None,
-    ) -> tuple[list[dict], str, list[str]]:
+        prior_status: dict[str, str] | None = None,
+    ) -> tuple[list[dict], str, list[str], dict[str, str]]:
         provider = self.visual_provider_factory()
         if provider is None:
-            return [], "provider_disabled", ["visual_analysis_provider_disabled"]
+            return [], "provider_disabled", ["visual_analysis_provider_disabled"], dict(prior_status or {})
         observations: list[dict] = []
         errors: list[str] = []
+        frame_status = dict(prior_status or {})
         for frame in frames:
+            key = _frame_key(frame)
+            if frame_status.get(key) == "completed":
+                continue
             try:
                 observations.extend(provider.analyze(
                     frame.path,
@@ -720,8 +844,10 @@ class RecipeProcessingWorker:
                     evidence_id=f"{asset['sample_id']}:frame:{frame.frame_id}",
                     timestamp_seconds=frame.timestamp_seconds,
                 ))
+                frame_status[key] = "completed"
             except VisualAnalysisError as exc:
                 errors.append(exc.code)
+                frame_status[key] = "rate_limited" if exc.code == "visual_provider_rate_limited" else "failed"
                 if exc.code == "visual_provider_rate_limited":
                     if rate_limit_state is not None:
                         _record_rate_limit(rate_limit_state, exc.code, exc.provider_metadata)
@@ -731,8 +857,13 @@ class RecipeProcessingWorker:
                     break
             except Exception:
                 errors.append("visual_analysis_failed")
+                frame_status[key] = "failed"
         status = "completed" if not errors else ("partial" if observations else "failed")
-        return observations, status, errors
+        if not errors and all(frame_status.get(_frame_key(frame)) == "completed" for frame in frames):
+            status = "completed"
+        elif errors or any(frame_status.get(_frame_key(frame)) != "completed" for frame in frames):
+            status = "partial" if observations or any(frame_status.get(_frame_key(frame)) == "completed" for frame in frames) else "failed"
+        return observations, status, errors, frame_status
 
     def _get_or_create_transcription(self, asset: dict, recipe_job_id: str) -> dict | None:
         metadata = asset.get("processing_metadata") or {}
@@ -805,6 +936,132 @@ def _sanitize_rate_limit_metadata(metadata: object) -> dict[str, str]:
         if valid:
             sanitized[key] = value
     return sanitized
+
+
+def _frame_key(frame) -> str:
+    return _frame_key_from_timestamp(getattr(frame, "timestamp_seconds", None)) or f"id:{frame.frame_id}"
+
+
+def _frame_key_from_timestamp(value: object) -> str | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return f"t:{float(value):.3f}"
+    return None
+
+
+def _observation_key(item: dict) -> tuple:
+    evidence_id = item.get("evidence_id")
+    if isinstance(evidence_id, str) and evidence_id:
+        # Old frame IDs vary across extraction runs; timestamp is stable.
+        timestamp = _frame_key_from_timestamp(item.get("timestamp_seconds"))
+        if timestamp:
+            return timestamp, item.get("kind"), item.get("label"), item.get("description")
+        return evidence_id, item.get("kind"), item.get("label"), item.get("description")
+    return tuple(sorted((str(key), repr(value)) for key, value in item.items()))
+
+
+def _ingredient_key(item: dict) -> tuple:
+    return (
+        str(item.get("name", "")).casefold(),
+        str(item.get("quantity", "")).casefold(),
+        str(item.get("unit", "")).casefold(),
+        tuple(sorted(item.get("evidence_ids", []) or [])),
+    )
+
+
+def _merge_records(existing: list[dict], new: list[dict], *, key) -> list[dict]:
+    merged: list[dict] = []
+    seen: set[tuple] = set()
+    for item in [*existing, *new]:
+        if not isinstance(item, dict):
+            continue
+        record_key = key(item)
+        if record_key not in seen:
+            seen.add(record_key)
+            merged.append(item)
+    return merged
+
+
+def _stored_visual_rate_limit(metadata: dict) -> str | None:
+    code = metadata.get("provider_rate_limit_code")
+    if code in {"qwen_rate_limited", "visual_provider_rate_limited"}:
+        return code
+    visual_warnings = metadata.get("visual_warnings", [])
+    recognition_warnings = metadata.get("recognition_warnings", [])
+    if "visual_provider_rate_limited" in visual_warnings:
+        return "visual_provider_rate_limited"
+    if "qwen_rate_limited" in recognition_warnings:
+        return "qwen_rate_limited"
+    return None
+
+
+def _stored_rate_limit_metadata(metadata: dict) -> dict[str, str]:
+    candidates = metadata.get("provider_rate_limit_metadata", {})
+    if not isinstance(candidates, dict):
+        candidates = {}
+    else:
+        candidates = dict(candidates)
+    for warning_list in (metadata.get("visual_warnings", []), metadata.get("recognition_warnings", [])):
+        if not isinstance(warning_list, list):
+            continue
+        for warning in warning_list:
+            if not isinstance(warning, str) or not warning.startswith("groq_"):
+                continue
+            key, separator, value = warning[5:].partition(":")
+            if separator:
+                candidates[key] = value
+    return _sanitize_rate_limit_metadata(candidates)
+
+
+def _parse_rate_limit_deadline(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+
+
+def _rate_limit_deadline(metadata: object) -> datetime:
+    safe = _sanitize_rate_limit_metadata(metadata)
+    delay = 60.0
+    retry_after = safe.get("retry-after")
+    if retry_after:
+        delay = max(delay if not safe else 0.0, float(retry_after))
+    for key in ("x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"):
+        value = safe.get(key)
+        if not value:
+            continue
+        parts = list(re.finditer(r"(\d+(?:\.\d+)?)(ms|s|m|h)", value))
+        if parts and "".join(part.group(0) for part in parts) == value:
+            seconds = 0.0
+            for part in parts:
+                amount = float(part.group(1))
+                unit = part.group(2)
+                seconds += amount / 1000 if unit == "ms" else amount * {"s": 1, "m": 60, "h": 3600}[unit]
+            delay = max(delay, seconds)
+    now = datetime.now(timezone.utc)
+    max_delay = (datetime.max.replace(tzinfo=timezone.utc) - now).total_seconds()
+    if delay >= max_delay:
+        return datetime.max.replace(tzinfo=timezone.utc)
+    return now + timedelta(seconds=max(delay, 1.0))
+
+
+def _rate_limit_metadata_fields(state: dict[str, object]) -> dict[str, object]:
+    return {
+        "provider_rate_limit_code": state.get("code"),
+        "provider_rate_limit_metadata": _sanitize_rate_limit_metadata(state.get("provider_metadata", {})),
+        "provider_rate_limit_until": _rate_limit_deadline(state.get("provider_metadata", {})).isoformat(),
+    }
+
+
+def _stored_rate_limit_warnings(metadata: dict) -> list[str]:
+    code = _stored_visual_rate_limit(metadata)
+    if not code:
+        return []
+    result = [code]
+    result.extend(_provider_metadata_warnings(_stored_rate_limit_metadata(metadata)))
+    return result
 
 
 def _record_rate_limit(

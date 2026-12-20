@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -487,7 +488,8 @@ def test_video_partial_recognition_warning_survives_cached_reprocessing(tmp_path
     assert failed_again
     assert "visual_ingredient_recognition_failed" in restored_warnings
     assert any("visual_ingredient_recognition_failed" in item for item in aggregate["warnings"])
-    assert len(recognition_calls) == 2
+    # The first frame succeeded and is skipped; only the failed second frame retries.
+    assert len(recognition_calls) == 3
 
 
 def _failed_frame_extraction_metadata():
@@ -758,6 +760,161 @@ def test_video_visual_rate_limit_stops_remaining_frame_requests(tmp_path, monkey
     assert len(metadata["visual_observations"]) == 1
 
 
+def test_partial_visual_rate_limit_retries_only_unfinished_frames_and_reuses_audio(tmp_path, monkeypatch):
+    repository = RecipeRepository(tmp_path / "partial-visual-retry.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "partial-visual-retry.sqlite3")
+    recipe = repository.create_recipe()
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/partial-retry.mp4", "video/mp4")
+    transcript_job, _ = transcriptions.create_or_get_active(asset["object_key"])
+    transcriptions.transition(transcript_job.transcription_id, "processing")
+    transcriptions.transition(transcript_job.transcription_id, "completed", transcript={
+        "text": "Add rice.", "source_language": "en", "detected_languages": ["en"],
+        "segments": [{"start_seconds": 1, "end_seconds": 2, "text": "Add rice."}],
+    })
+    repository.update_asset(asset["sample_id"], processing_metadata={
+        "transcription_job_id": transcript_job.transcription_id,
+        "transcription_recipe_job_id": "previous-job",
+    })
+
+    class ThreeFrameService:
+        def __init__(self):
+            self.prepares = 0
+
+        @contextmanager
+        def prepare_video(self, _key):
+            self.prepares += 1
+            yield PreparedVideo(
+                local_path=Path("source.mp4"), duration_seconds=10, width=640, height=480,
+                frame_rate="30/1", video_codec="h264", has_audio=True,
+                frames=tuple(VideoFrame(f"F{i}", Path(f"{i}.jpg"), float(i), "periodic") for i in (1, 2, 3)),
+                warnings=(),
+            )
+
+    class RetryProvider:
+        def __init__(self):
+            self.timestamps = []
+            self.rate_limit_once = True
+
+        def analyze(self, _path, *, sample_id, evidence_id, timestamp_seconds=None):
+            self.timestamps.append(timestamp_seconds)
+            if timestamp_seconds == 2 and self.rate_limit_once:
+                self.rate_limit_once = False
+                raise worker_module.VisualAnalysisError(
+                    "visual_provider_rate_limited", "rate limited", 429, {"retry-after": "14"}
+                )
+            return [{
+                "evidence_id": evidence_id, "evidence_type": "visual_observation",
+                "sample_id": sample_id, "kind": "ingredient", "label": f"item-{timestamp_seconds}",
+                "description": "Visible ingredient", "confidence": "medium",
+                "timestamp_seconds": timestamp_seconds,
+            }]
+
+    service = ThreeFrameService()
+    provider = RetryProvider()
+    recognition_calls = []
+    monkeypatch.setattr(
+        worker_module, "recognize_visual_ingredients",
+        lambda frames, **_kwargs: recognition_calls.append(frames[0].frame_id) or [],
+    )
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=lambda: service,
+        visual_provider_factory=lambda: provider,
+    )
+    _, failed, warnings = worker._process_video_asset(repository.get_asset(asset["sample_id"]), "job-1", {})
+    assert failed and "visual_provider_rate_limited" in warnings
+    saved = repository.get_asset(asset["sample_id"])
+    assert saved["processing_metadata"]["visual_frame_status"] == {"t:1.000": "completed", "t:2.000": "rate_limited"}
+    assert saved["processing_metadata"]["transcription_job_id"] == transcript_job.transcription_id
+    assert provider.timestamps == [1.0, 2.0]
+    assert recognition_calls == []
+
+    # A subsequent job inside the persisted cooldown reuses evidence/audio and
+    # must not prepare frames or make another provider request.
+    cooldown_asset = repository.get_asset(asset["sample_id"])
+    _, cooldown_failed, cooldown_warnings = worker._process_video_asset(cooldown_asset, "job-cooldown", {})
+    assert cooldown_failed
+    assert "visual_provider_rate_limited" in cooldown_warnings
+    assert service.prepares == 1
+    assert provider.timestamps == [1.0, 2.0]
+
+    repository.update_asset(asset["sample_id"], processing_metadata={
+        "provider_rate_limit_until": "2000-01-01T00:00:00+00:00",
+    })
+    retry_asset = repository.get_asset(asset["sample_id"])
+    retry_transcriptions = {}
+    pending, failed, retry_warnings = worker._process_video_asset(retry_asset, "job-2", retry_transcriptions)
+    retried = repository.get_asset(asset["sample_id"])["processing_metadata"]
+    assert not pending and not failed
+    assert retry_warnings == []
+    assert provider.timestamps == [1.0, 2.0, 2.0, 3.0]
+    assert service.prepares == 2
+    assert len(retried["visual_observations"]) == 3
+    assert len({item["timestamp_seconds"] for item in retried["visual_observations"]}) == 3
+    assert retry_transcriptions[transcript_job.transcription_id]["status"] == "completed"
+    assert retried["visual_status"] == "completed"
+    assert retried["recognition_status"] == "completed"
+    assert retried["provider_rate_limit_code"] is None
+
+
+def test_rate_limited_retry_stops_at_next_429_and_later_job_can_retry(tmp_path, monkeypatch):
+    repository = RecipeRepository(tmp_path / "partial-second-limit.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "partial-second-limit.sqlite3")
+    recipe = repository.create_recipe()
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/second-limit.mp4", "video/mp4")
+
+    class ThreeFrameService:
+        @contextmanager
+        def prepare_video(self, _key):
+            yield PreparedVideo(
+                local_path=Path("source.mp4"), duration_seconds=10, width=640, height=480,
+                frame_rate="30/1", video_codec="h264", has_audio=False,
+                frames=tuple(VideoFrame(f"F{i}", Path(f"{i}.jpg"), float(i), "periodic") for i in (1, 2, 3)),
+                warnings=(),
+            )
+
+    calls = []
+    class LimitingProvider:
+        def analyze(self, _path, *, sample_id, evidence_id, timestamp_seconds=None):
+            calls.append(timestamp_seconds)
+            if len(calls) in {2, 3}:
+                raise worker_module.VisualAnalysisError(
+                    "visual_provider_rate_limited", "rate limited", 429, {"retry-after": "14"}
+                )
+            return [{
+                "evidence_id": evidence_id, "evidence_type": "visual_observation",
+                "sample_id": sample_id, "kind": "ingredient", "label": "salt",
+                "description": "Salt visible", "confidence": "medium", "timestamp_seconds": timestamp_seconds,
+            }]
+
+    monkeypatch.setattr(worker_module, "recognize_visual_ingredients", lambda *_a, **_k: [])
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"), video_service_factory=ThreeFrameService,
+        visual_provider_factory=LimitingProvider,
+    )
+    worker._process_video_asset(asset, "job-1", {})
+    first_saved = repository.get_asset(asset["sample_id"])
+    repository.update_asset(asset["sample_id"], processing_metadata={
+        "provider_rate_limit_until": "2000-01-01T00:00:00+00:00",
+    })
+    worker._process_video_asset(repository.get_asset(asset["sample_id"]), "job-2", {})
+    assert calls == [1.0, 2.0, 2.0]
+    second_saved = repository.get_asset(asset["sample_id"])
+    assert len(second_saved["processing_metadata"]["visual_observations"]) >= len(first_saved["processing_metadata"]["visual_observations"])
+    assert second_saved["processing_metadata"]["visual_frame_status"].get("t:3.000") != "completed"
+    repository.update_asset(asset["sample_id"], processing_metadata={
+        "provider_rate_limit_until": "2000-01-01T00:00:00+00:00",
+    })
+    worker._process_video_asset(repository.get_asset(asset["sample_id"]), "job-3", {})
+    final_metadata = repository.get_asset(asset["sample_id"])["processing_metadata"]
+    assert calls == [1.0, 2.0, 2.0, 2.0, 3.0]
+    assert final_metadata["visual_frame_status"] == {
+        "t:1.000": "completed", "t:2.000": "completed", "t:3.000": "completed",
+    }
+
+
 def test_job_rate_limit_skips_later_assets_but_processes_audio_and_resets_for_next_job(tmp_path, monkeypatch):
     repository = RecipeRepository(tmp_path / "job-rate-limit.sqlite3")
     transcriptions = TranscriptionJobRepository(tmp_path / "job-rate-limit.sqlite3")
@@ -1022,3 +1179,111 @@ def test_rate_limit_metadata_formatter_allows_only_safe_bounded_fields():
         "groq_x-ratelimit-remaining-tokens:1048",
         "groq_x-ratelimit-reset-tokens:52.14s",
     ]
+
+
+def test_rate_limit_deadline_uses_longest_compound_reset_without_one_hour_cap():
+    before = datetime.now(timezone.utc)
+    deadline = worker_module._rate_limit_deadline({
+        "retry-after": "8",
+        "x-ratelimit-reset-tokens": "47.295s",
+        "x-ratelimit-reset-requests": "28m48s",
+    })
+    assert deadline >= before + timedelta(seconds=1728)
+
+    before_long_reset = datetime.now(timezone.utc)
+    long_deadline = worker_module._rate_limit_deadline({
+        "retry-after": "8",
+        "x-ratelimit-reset-tokens": "47.295s",
+        "x-ratelimit-reset-requests": "2h",
+    })
+    assert long_deadline >= before_long_reset + timedelta(seconds=7200)
+
+
+def test_legacy_rate_limit_warnings_reconstruct_and_persist_longest_cooldown(tmp_path):
+    repository = RecipeRepository(tmp_path / "legacy-rate-limit.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "legacy-rate-limit.sqlite3")
+    recipe = repository.create_recipe()
+    asset = register(repository, recipe["recipe_id"], "video", "uploads/legacy-limit.mp4", "video/mp4")
+    repository.update_asset(asset["sample_id"], processing_metadata={
+        "video_inspected": True,
+        "video_preparation_status": "completed",
+        "frame_extraction_status": "completed",
+        "visual_status": "partial",
+        "recognition_status": "not_attempted",
+        "visual_warnings": [
+            "visual_provider_rate_limited",
+            "groq_retry-after:8",
+            "groq_x-ratelimit-reset-requests:28m48s",
+            "groq_x-ratelimit-reset-tokens:47.295s",
+        ],
+        "has_audio": False,
+        "visual_observations": [{
+            "evidence_id": "asset:frame:old", "evidence_type": "visual_observation",
+            "sample_id": asset["sample_id"], "kind": "ingredient", "label": "onion",
+            "description": "Onion visible", "confidence": "medium", "timestamp_seconds": 1.0,
+        }],
+    })
+
+    def preparation_must_not_run():
+        raise AssertionError("legacy cooldown must block video preparation and provider calls")
+
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=preparation_must_not_run,
+    )
+    before = datetime.now(timezone.utc)
+    cached_asset = repository.get_asset(asset["sample_id"])
+    _, failed, warnings = worker._process_video_asset(cached_asset, "legacy-job", {})
+    saved_metadata = repository.get_asset(asset["sample_id"])["processing_metadata"]
+    deadline = datetime.fromisoformat(saved_metadata["provider_rate_limit_until"])
+    assert failed
+    assert "visual_provider_rate_limited" in warnings
+    assert deadline >= before + timedelta(seconds=1728)
+    assert saved_metadata["provider_rate_limit_code"] == "visual_provider_rate_limited"
+    assert saved_metadata["provider_rate_limit_metadata"] == {
+        "retry-after": "8",
+        "x-ratelimit-reset-requests": "28m48s",
+        "x-ratelimit-reset-tokens": "47.295s",
+    }
+    assert saved_metadata["visual_observations"][0]["label"] == "onion"
+
+
+def test_legacy_rate_limit_missing_or_malformed_headers_use_safe_fallback(tmp_path):
+    repository = RecipeRepository(tmp_path / "legacy-rate-limit-fallback.sqlite3")
+    transcriptions = TranscriptionJobRepository(tmp_path / "legacy-rate-limit-fallback.sqlite3")
+    recipe = repository.create_recipe()
+    worker = build_worker(
+        tmp_path, repository, transcriptions,
+        settings=Settings(visual_analysis_provider="groq"),
+        video_service_factory=lambda: (_ for _ in ()).throw(
+            AssertionError("active legacy cooldown must block preparation")
+        ),
+    )
+
+    cases = (
+        ("malformed", [
+            "visual_provider_rate_limited",
+            "groq_retry-after:tomorrow",
+            "groq_x-ratelimit-reset-requests:../../bad",
+            "groq_x-ratelimit-reset-tokens:52s;secret",
+        ]),
+        ("missing", ["visual_provider_rate_limited"]),
+    )
+    for name, visual_warnings in cases:
+        asset = register(repository, recipe["recipe_id"], "video", f"uploads/{name}.mp4", "video/mp4")
+        repository.update_asset(asset["sample_id"], processing_metadata={
+            "video_inspected": True,
+            "video_preparation_status": "completed",
+            "frame_extraction_status": "completed",
+            "visual_status": "partial",
+            "recognition_status": "not_attempted",
+            "visual_warnings": visual_warnings,
+            "has_audio": False,
+        })
+        before = datetime.now(timezone.utc)
+        worker._process_video_asset(repository.get_asset(asset["sample_id"]), f"{name}-job", {})
+        saved_metadata = repository.get_asset(asset["sample_id"])["processing_metadata"]
+        deadline = datetime.fromisoformat(saved_metadata["provider_rate_limit_until"])
+        assert before + timedelta(seconds=59) <= deadline <= before + timedelta(seconds=61)
+        assert saved_metadata["provider_rate_limit_metadata"] == {}
